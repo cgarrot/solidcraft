@@ -5425,6 +5425,29 @@ fn assistant_click_and_shortcut_toggle_the_same_panel_without_a_connection() {
     assert!(h.app.agent_chat.backend.is_none());
 }
 
+/// Connect, Retry or Stop ends the agent's line: one of them shares the switcher's row instead of
+/// taking a line of its own under the model and reasoning pickers. (The setup box may offer its own
+/// Connect while there is no conversation yet.)
+#[test]
+fn the_connect_button_ends_the_agents_row() {
+    let mut h = crate::scenario::Harness::new();
+    h.call("ui.agent_chat", json!({"open": true}));
+    h.frames(3);
+    let began = std::time::Instant::now();
+    while h.app.agent_chat.detecting.is_some() && began.elapsed() < std::time::Duration::from_secs(30) {
+        h.frame();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.frames(4);
+    let switcher = solidcraft_ui_registry::rect_of("agent_chat:switcher").expect("the agent switcher is drawn");
+    let connects = h.widgets("Connect");
+    assert!(!connects.is_empty(), "Connect is drawn");
+    assert!(
+        connects.iter().any(|[_, y]| switcher.y_range().contains(*y as f32)),
+        "one Connect ends the agent's row: switcher {switcher:?}, Connect at {connects:?}"
+    );
+}
+
 /// A long message scrolls inside its box: the buttons under the box stay in the window (#2224).
 /// Measured against the panel's bottom once the agents on this machine have been looked for:
 /// what that finds (and the status it reports) arrives in its own time and may change what is

@@ -154,6 +154,15 @@ allow and Allow once. The composer’s permission menu uses the same Ask / Edits
 Preferences, for the selected agent, and shows the actual changes used against the configured
 turn limit. Queue, Send now and Stop keep their existing behavior.
 
+Under the message box is one row. From the left: **+** (attach a file or paste a picture), the
+permission chip (a shield and **Ask**, **Edits** or **All**, which opens the same menu as before),
+then three icons for what goes with the message: **Attach view** (a camera), **Attach selection** (a
+face-and-edge icon, with a badge for the number of things selected) and **Pick context** (a
+cursor). From the right: the turn's change count, **Queue** while the agent works, and the round
+send or stop button. An icon takes the accent colour when it is on; hold the pointer over one for
+what it does. In a narrow panel the left part wraps to a second line; the action keeps its place.
+Connect, Retry or Stop sits at the end of the agent's line.
+
 ## Files and pictures
 
 A message can carry up to eight files, to show the agent what you mean: a concept picture, a
@@ -546,14 +555,14 @@ load servers you configured for them:
   blocks (with **Copy**), bold, italic, `code` and links (web links only; each link is a button
   that opens it in your browser). A wide table scrolls sideways; one without the `|---|` line
   under its header, or with more than 200 rows or 2000 cells, shows as plain text. What you type, and the agent's thoughts, stay plain text.
-- **Attach view:** tick it to send a picture of the current view with your message, for agents
+- **Attach view:** on (the camera in the accent colour) to send a picture of the current view with your message, for agents
   that take pictures. The picture is taken when the agent starts on the message and then shows as
   a small thumbnail under it. Hold the pointer over the thumbnail for a bigger preview that stays
   while you do; click it to open the viewer (the message's pictures one at a time, with **‹** and
   **›** or the arrow keys, closed with Esc or a click outside). A long message scrolls inside its
   box, so **Send** and the buttons beside it stay in view.
-- **Attach selection:** on by default (untick it for a message that should go without); it sends what is selected in the model with your message, so the
-  agent knows what "this edge" or "that feature" is. The box shows how many things are selected, counted as you clicked them (the two halves of a rim you clicked once are one).
+- **Attach selection:** on by default (switch it off for a message that should go without); it sends what is selected in the model with your message, so the
+  agent knows what "this edge" or "that feature" is. Its badge shows how many things are selected, counted as you clicked them (the two halves of a rim you clicked once are one).
   Faces and edges go with the names and numbers the agent's tools take and with their size and
   place (so they can be found again after an edit), features with their name and kind, bodies with
   their name. The agent gets them as text after your message; the conversation shows your message
