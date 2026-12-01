@@ -581,6 +581,62 @@ pub fn assistant_icon_action(ui: &mut Ui, id: &str, icon: &str, label: &str, ena
     response.backing_on_hover_text(tip)
 }
 
+/// What the composer's dictation button shows: ready to record, recording, or transcribing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dictation {
+    /// Ready: the microphone, in the text colour.
+    Ready,
+    /// Recording: a stop glyph in a disc of the error colour, where the eye expects a stop.
+    Recording,
+    /// The transcript is being worked out: the microphone in the accent colour, not clickable.
+    Transcribing,
+}
+
+/// The composer's dictation button: the microphone when ready ([`Dictation::Ready`]), in the same
+/// chip as the other momentary icons; while it records, a disc of the error colour with a stop
+/// glyph; while it transcribes, the microphone in the accent colour, not clickable. Its
+/// accessible name is `label`. Tokens: those of `ToolbarChip`, error, on_accent,
+/// tab_on_fill_dark.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub fn assistant_dictation(ui: &mut Ui, id: &str, state: Dictation, label: &str, tip: &str) -> Response {
+    let t = Tokens::get();
+    let response = ui
+        .add_enabled_ui(state != Dictation::Transcribing, |ui| {
+            ui.push_id(id, |ui| {
+                let size = t.control_height + t.space_2;
+                let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
+                if response.hovered() && ui.is_enabled() {
+                    ui.painter().rect_filled(rect, t.control_radius, t.text.gamma_multiply(0.06));
+                }
+                if response.has_focus() {
+                    ui.painter().rect_stroke(rect, t.control_radius, egui::Stroke::new(1.5, t.form_primary), egui::StrokeKind::Inside);
+                }
+                let enabled = ui.is_enabled();
+                let (icon, ink) = match state {
+                    Dictation::Ready => ("microphone", if enabled { t.text } else { t.form_dim.gamma_multiply(0.35) }),
+                    Dictation::Recording => {
+                        let disc = rect.shrink(t.space_2);
+                        ui.painter().circle_filled(disc.center(), disc.width() / 2.0, t.error);
+                        let on = if solidcraft_theme::contrast_ratio(t.on_accent, t.error) >= 4.5 { t.on_accent } else { t.tab_on_fill_dark };
+                        ("stop", on)
+                    }
+                    Dictation::Transcribing => ("microphone", t.form_primary),
+                };
+                let side = size - t.space_4 - t.space_2;
+                crate::icons::paint_ink(ui.painter(), egui::Rect::from_center_size(rect.center(), vec2(side, side)), icon, ink);
+                if response.hovered() && enabled {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                let enabled = ui.is_enabled();
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+                response
+            })
+            .inner
+        })
+        .inner;
+    response.backing_on_hover_text(tip)
+}
+
 /// A chip of the assistant's toolbars that opens a menu: an icon alone, or an icon, its current
 /// value and the kit's chevron. The menu is the kit's: `Menu::button_items(&response, &items)`.
 /// Tokens: those of `ToolbarChip`.

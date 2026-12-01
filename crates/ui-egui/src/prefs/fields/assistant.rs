@@ -31,6 +31,11 @@ macro_rules! assistant_preferences {
             agent_control: bool = false, PAGE_ASSISTANT;
             /// The control channel's port. The default one takes the next free port when it is taken.
             agent_control_port: u16 = 27878, PAGE_ASSISTANT;
+            /// The program the chat's microphone button runs for voice dictation (`pi-voice-stt`): it
+            /// records until a line arrives on its stdin, then prints the transcript as a JSON line
+            /// (docs/agent-chat.md). Empty hides the button. Found on PATH and in the usual command
+            /// folders.
+            agent_dictation_command: String = String::from("pi-voice-stt"), PAGE_ASSISTANT;
             /// Discovered agents removed by the user; refreshing discovery does not bring them back.
             agent_hidden_discovered: std::collections::BTreeSet<String> = Default::default(), PAGE_ASSISTANT;
             /// An agent's slow commands over the control channel (MCP) compute off the window thread,

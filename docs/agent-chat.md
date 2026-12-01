@@ -158,10 +158,33 @@ Under the message box is one row. From the left: **+** (attach a file or paste a
 permission chip (a shield and **Ask**, **Edits** or **All**, which opens the same menu as before),
 then three icons for what goes with the message: **Attach view** (a camera), **Attach selection** (a
 face-and-edge icon, with a badge for the number of things selected) and **Pick context** (a
-cursor). From the right: the turn's change count, **Queue** while the agent works, and the round
-send or stop button. An icon takes the accent colour when it is on; hold the pointer over one for
-what it does. In a narrow panel the left part wraps to a second line; the action keeps its place.
-Connect, Retry or Stop sits at the end of the agent's line.
+cursor). From the right: the turn's change count, **Queue** while the agent works, the microphone
+(when a dictation program is installed, see below) and the round send or stop button. An icon takes
+the accent colour when it is on; hold the pointer over one for what it does. In a narrow panel the
+left part wraps to a second line; the action keeps its place. Connect, Retry or Stop sits at the
+end of the agent's line.
+
+### Voice dictation
+
+The microphone beside the send button records what you say and puts the transcript in the message
+box, without an agent in the loop. It shows when a dictation program is installed and named in
+Preferences → AI → **Voice dictation** (`agent_dictation_command`, `pi-voice-stt` by default; empty
+hides the button). Press it and speak; press it again and the transcript lands in the box, after a
+space when text is already there. **Enter** while it records transcribes and sends the message
+straight away; **Esc** cancels with no transcript. While the program records, the button is a red
+stop disc; while it transcribes, the microphone takes the accent colour. A program that fails says
+why in the conversation.
+
+The program's side is small, so any speech-to-text tool can be wrapped: SolidCraft runs the
+command with no arguments and reads JSON lines from its output. `{"recording":true}` means the
+capture has started; from then on a line on the program's input (`{"op":"stop"}`) asks for the
+transcript and `{"transcribing":true}` may follow; `{"text":"…"}` is the transcript and
+`{"error":"…"}` a failure, after which the program exits. Other lines are ignored. Killing the
+program (Esc, turning AI features off, quitting) ends the capture; the program should clean up its
+temporary files when it dies, as `pi-voice-stt dictate` does. The program is looked up on `PATH`
+and in the usual command folders, as agents are; an absolute path works too. The control channel
+drives it with `ui.agent_chat {"dictate": "start" | "stop" | "send" | "cancel"}` and reports
+`dictation` in its status.
 
 ## Files and pictures
 

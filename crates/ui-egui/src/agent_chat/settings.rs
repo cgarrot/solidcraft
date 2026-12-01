@@ -760,10 +760,16 @@ fn permissions_section(app: &mut SolveApp, ui: &mut egui::Ui) {
 fn panel_section(app: &mut SolveApp, ui: &mut egui::Ui) {
     let t = solidcraft_theme::Tokens::get();
     ui_kit::settings_section(ui, "panel", tr!("ui.ai_panel"), |ui| {
-        let label_width = [tr!("ui.assistant"), tr!("ui.agent_chat_tabs"), tr!("ui.agent_chat_thinking"), tr!("ui.agent_chat_turn_limit")]
-            .iter()
-            .map(|label| ui_kit::ContentWidth::label(ui, label) + t.space_4)
-            .fold(0.0, f32::max);
+        let label_width = [
+            tr!("ui.assistant"),
+            tr!("ui.agent_chat_tabs"),
+            tr!("ui.agent_chat_thinking"),
+            tr!("ui.agent_chat_turn_limit"),
+            tr!("ui.agent_chat_dictation"),
+        ]
+        .iter()
+        .map(|label| ui_kit::ContentWidth::label(ui, label) + t.space_4)
+        .fold(0.0, f32::max);
         ui_kit::settings_form(ui, label_width, |ui| {
             ui_kit::row(ui, tr!("ui.assistant"), |ui| {
                 ui_kit::checkbox(ui, tr!("ui.agent_chat_own_window"), &mut app.preferences.agent_chat_popped);
@@ -820,6 +826,12 @@ fn panel_section(app: &mut SolveApp, ui: &mut egui::Ui) {
                         solidcraft_ui_registry::publish_target("prefs:agent_chat_turn_limit:value", response.rect);
                     }
                 })
+            });
+            ui_kit::row(ui, tr!("ui.agent_chat_dictation"), |ui| {
+                let (_, response) =
+                    ui_kit::text_field_reserving(ui, &mut app.preferences.agent_dictation_command, tr!("ui.agent_chat_dictation_hint"), 0.0);
+                let response = response.backing_on_hover_text(tr!("ui.agent_chat_dictation_hint"));
+                solidcraft_ui_registry::publish_target("prefs:agent_dictation_command", response.rect);
             });
         });
         ui_kit::text(ui, tr!("ai.prefs.privacy_note"), ui_kit::Text::Hint("privacy_note"));

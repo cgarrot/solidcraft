@@ -39,6 +39,17 @@ impl AgentPanelPrefs {
 pub enum PanelAction {
     /// New chat, asking first when something would be lost.
     RequestNewChat,
+    /// Start a voice dictation: the program of `agent_dictation_command` records the microphone.
+    #[cfg(not(target_arch = "wasm32"))]
+    Dictate,
+    /// Stop the dictation and put its transcript in the box; `send_after` sends it as a message.
+    #[cfg(not(target_arch = "wasm32"))]
+    DictationStop {
+        send_after: bool,
+    },
+    /// End the dictation with no transcript.
+    #[cfg(not(target_arch = "wasm32"))]
+    DictationCancel,
     /// New chat, confirmed.
     NewChat,
     /// Save a snapshot of the retained conversation.
@@ -187,6 +198,20 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, action: PanelAction) {
         }
         PanelAction::OpenSettings => crate::prefs::open_at(app, crate::prefs::PAGE_ASSISTANT),
         PanelAction::AddAgent => super::settings::open_add(app),
+        #[cfg(not(target_arch = "wasm32"))]
+        PanelAction::Dictate => {
+            if let Err(e) = super::dictation::start(app, ctx) {
+                app.agent_chat.notice(e, true);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        PanelAction::DictationStop { send_after } => {
+            if let Err(e) = super::dictation::stop(&mut app.agent_chat, send_after) {
+                app.agent_chat.notice(e, true);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        PanelAction::DictationCancel => super::dictation::cancel(&mut app.agent_chat),
         PanelAction::SwitchTab(index) => crate::documents::switch(app, index),
     }
 }
@@ -267,6 +292,9 @@ pub struct PanelView {
     pub mixed_picker: bool,
     /// In shared-session mode, when a turn is busy on another tab, that working tab's `(index, name)`.
     pub busy_other_tab: Option<(usize, String)>,
+    /// A voice dictation program is installed: the composer shows its microphone.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub dictation: bool,
 }
 
 impl PanelView {
@@ -301,6 +329,8 @@ impl PanelView {
             composer_height: crate::panel_runtime::shared_content_composer_height(ctx),
             mixed_picker: app.services.pick_files_or_folders.is_some(),
             busy_other_tab: super::busy_other_tab(app),
+            #[cfg(not(target_arch = "wasm32"))]
+            dictation: super::dictation::available(&app.preferences.agent_dictation_command),
         }
     }
 }
@@ -1313,6 +1343,10 @@ struct ComposerOutcome {
     enter: bool,
     steer: bool,
     esc: bool,
+    /// Esc while a dictation ran: it is cancelled, the turn is not stopped.
+    dict_esc: bool,
+    /// Enter while a dictation recorded: it stops, and its transcript goes as a message.
+    dict_enter: bool,
     no_agent: bool,
     locked: bool,
 }
@@ -1336,17 +1370,32 @@ fn composer(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, state: St
     // Enter sends (queues while the agent works); Ctrl/Cmd+Enter sends now; Esc stops. They are
     // read before the field sees them so no newline is typed.
     let focused = ui.memory(|m| m.has_focus(input_id()));
-    let (steer, esc) = if focused {
+    // Esc ends a dictation first (clicked away from the box or not); the next one stops the turn.
+    let dictating = chat.dictation.is_some();
+    let placeholder = if chat.dictation.as_ref().is_some_and(|d| d.phase == super::dictation::Phase::Transcribing) {
+        "ui.agent_chat_placeholder_transcribing"
+    } else if dictating {
+        "ui.agent_chat_placeholder_dictating"
+    } else if busy {
+        "ui.agent_chat_placeholder_busy"
+    } else {
+        "ui.agent_chat_placeholder"
+    };
+    let (steer, esc, dict_esc) = if focused {
         ui.input_mut(|i| {
+            let dict_esc = dictating && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
             (
                 input_enabled && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter),
                 busy && i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
+                dict_esc,
             )
         })
+    } else if dictating {
+        (false, false, ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))
     } else {
-        (false, false)
+        (false, false, false)
     };
-    let (mut send_clicked, mut stop_clicked, mut enter, mut pick_clicked) = (false, false, false, false);
+    let (mut send_clicked, mut stop_clicked, mut enter, mut pick_clicked, mut dict_enter) = (false, false, false, false, false);
     let frame = Container::new(ui.ctx(), Surface::Viewport).edge_frame(egui::Color32::TRANSPARENT);
     let composer = Container::new(ui.ctx(), Surface::Viewport).edge("sc_agent_chat_composer", Edge::Bottom);
     let composer = composer.resizable(false).show_separator_line(false).frame(frame).show(ui, |ui| {
@@ -1379,6 +1428,11 @@ fn composer(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, state: St
                 {
                     chat.actions.push(action);
                 }
+                // Enter while the microphone records is the dictation's, not the box's: consumed here,
+                // before the field sees it, so no newline is typed; the transcript goes as a message.
+                if dictating && focused && input_enabled && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+                    dict_enter = true;
+                }
                 let r = ui
                     .add_enabled_ui(input_enabled, |ui| {
                         egui::ScrollArea::vertical()
@@ -1388,15 +1442,7 @@ fn composer(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, state: St
                             // its previous short-message height clip the action rows below it.
                             .min_scrolled_height(edit_max)
                             .auto_shrink([false, true])
-                            .show(ui, |ui| {
-                                pill_input(
-                                    chat,
-                                    view,
-                                    ui,
-                                    focused && input_enabled,
-                                    tr_by_id(if busy { "ui.agent_chat_placeholder_busy" } else { "ui.agent_chat_placeholder" }),
-                                )
-                            })
+                            .show(ui, |ui| pill_input(chat, view, ui, focused && input_enabled, tr_by_id(placeholder)))
                             .inner
                     })
                     .inner;
@@ -1436,7 +1482,7 @@ fn composer(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, state: St
         // The pill goes where the caret is in the box.
         chat.actions.push(PanelAction::StartPick { at: caret(ui.ctx()) });
     }
-    ComposerOutcome { height: composer.inner, send_clicked, stop_clicked, enter, steer, esc, no_agent, locked: !input_enabled }
+    ComposerOutcome { height: composer.inner, send_clicked, stop_clicked, enter, steer, esc, dict_esc, dict_enter, no_agent, locked: !input_enabled }
 }
 
 /// Compact human-readable token count (`850`, `12.4k`, `200k`, `1.2M`).
@@ -1523,9 +1569,17 @@ fn transcript_body(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui) ->
 
 #[cfg(not(target_arch = "wasm32"))]
 fn finish_composer(chat: &mut AgentChat, outcome: ComposerOutcome) {
-    let ComposerOutcome { send_clicked, stop_clicked, enter, steer, esc, no_agent, locked, .. } = outcome;
+    let ComposerOutcome { send_clicked, stop_clicked, enter, steer, esc, dict_esc, dict_enter, no_agent, locked, .. } = outcome;
     if esc || stop_clicked {
         chat.actions.push(PanelAction::Cancel);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if dict_esc {
+        chat.actions.push(PanelAction::DictationCancel);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if dict_enter {
+        chat.actions.push(PanelAction::DictationStop { send_after: true });
     }
     if no_agent || locked {
         // Preserve the draft: setup can finish without the composer sending or losing words.
@@ -3353,6 +3407,11 @@ fn toolbar(
             solidcraft_ui_registry::publish_handle("agent_chat:send", action.rect.center());
             *send_clicked = input_enabled && action.clicked();
         }
+        // The microphone beside the action: a voice dictation, when a program for it is installed,
+        // and for as long as one runs (the program stays in reach of a click).
+        if view.dictation || chat.dictation.is_some() {
+            dictation_button(chat, ui, input_enabled);
+        }
         if compact_setup {
             let setup = ui_kit::button(ui, tr!("ui.ai_add_agent"), ui_kit::Button::Small).backing_on_hover_text(tr!("ui.agent_chat_setup_to_send"));
             solidcraft_ui_registry::publish_rect("agent_chat:setup_hint", setup.rect);
@@ -3457,6 +3516,28 @@ fn context_controls(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, s
     solidcraft_ui_registry::publish_handle("agent_chat:pick_context", picker.rect.center());
     if picker.clicked() {
         *pick_clicked = true;
+    }
+}
+
+/// The microphone beside the send action: it starts a voice dictation; while the program records,
+/// it stops it and the transcript goes in the box. Shown when a dictation program is installed
+/// ([`PanelView::dictation`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn dictation_button(chat: &mut AgentChat, ui: &mut egui::Ui, input_enabled: bool) {
+    use super::dictation::Phase;
+    let phase = chat.dictation.as_ref().map_or(Phase::Off, |d| d.phase);
+    let (state, label, tip, enabled) = match phase {
+        Phase::Off => (ui_kit::Dictation::Ready, tr!("ui.agent_chat_dictate"), tr!("ui.agent_chat_dictate_tip"), input_enabled),
+        Phase::Starting | Phase::Recording => {
+            (ui_kit::Dictation::Recording, tr!("ui.agent_chat_dictate_stop"), tr!("ui.agent_chat_dictate_stop_tip"), true)
+        }
+        Phase::Transcribing => (ui_kit::Dictation::Transcribing, tr!("ui.agent_chat_dictate_busy"), tr!("ui.agent_chat_dictate_busy_tip"), true),
+    };
+    let response = ui.add_enabled_ui(enabled, |ui| ui_kit::assistant_dictation(ui, "sc_agent_dictate", state, label, tip)).inner;
+    solidcraft_ui_registry::publish_rect("agent_chat:dictation", response.rect);
+    solidcraft_ui_registry::publish_handle("agent_chat:dictation", response.rect.center());
+    if response.clicked() {
+        chat.actions.push(if phase == Phase::Off { PanelAction::Dictate } else { PanelAction::DictationStop { send_after: false } });
     }
 }
 
@@ -3752,6 +3833,8 @@ mod tests {
                 enter: true,
                 steer: true,
                 esc: false,
+                dict_esc: false,
+                dict_enter: false,
                 no_agent: true,
                 locked: false,
             },
@@ -3882,6 +3965,7 @@ mod tests {
             composer_height: None,
             mixed_picker: false,
             busy_other_tab: None,
+            dictation: false,
         }
     }
 

@@ -226,6 +226,7 @@ mesh_body	false
 mesh_export	false
 mesh_import	false
 mesh_reduce	false
+microphone	false
 min_radius	false
 mirror	false
 motion_link	false

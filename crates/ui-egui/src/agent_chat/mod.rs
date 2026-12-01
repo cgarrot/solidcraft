@@ -28,6 +28,8 @@ pub mod backend;
 pub(crate) mod bridge;
 pub mod context;
 #[cfg(not(target_arch = "wasm32"))]
+mod dictation;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod discover;
 #[cfg(not(target_arch = "wasm32"))]
 mod export;
@@ -671,6 +673,9 @@ pub struct AgentChat {
     /// What kind of agent the running backend is (`None`: not known, judged as an endpoint).
     running_kind: Option<agents::Kind>,
     backend: Option<Box<dyn ChatBackend>>,
+    /// The voice dictation in progress in the box ([`dictation`]): none when idle.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) dictation: Option<dictation::Dictation>,
     turn: Option<Turn>,
     /// The design as the agent last saw it: at the end of its last turn that it answered or worked
     /// in. The next message tells it when the design is no longer that one (#10854).
@@ -1066,6 +1071,11 @@ impl AgentChat {
         if let Some(mut b) = self.backend.take() {
             b.cancel();
             b.shutdown(wait);
+        }
+        // A dictation is not the agent's, but it ends with it (quitting the app waits for it).
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(mut d) = self.dictation.take() {
+            d.end(wait);
         }
         for h in self.held.drain(..) {
             let _ = h.req.reply.send(json!({"ok": false, "error": "the agent chat stopped"}));
@@ -3662,6 +3672,8 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     take_loaded(app, ctx);
+    #[cfg(not(target_arch = "wasm32"))]
+    dictation::poll(app, ctx);
     let events = app.agent_chat.backend.as_mut().map(|b| b.poll()).unwrap_or_default();
     for e in events {
         let ready = matches!(e, Event::Ready { .. });
@@ -4238,6 +4250,17 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
         if p.get("connect").and_then(Value::as_bool) == Some(true) {
             connect(app, ctx);
         }
+        // Voice dictation of the box: `start` records, `stop` transcribes into the box, `send`
+        // transcribes and sends the transcript as a message, `cancel` ends it with no transcript.
+        if let Some(d) = p.get("dictate") {
+            match d.as_str() {
+                Some("start") => dictation::start(app, ctx)?,
+                Some("stop") => dictation::stop(&mut app.agent_chat, false)?,
+                Some("send") => dictation::stop(&mut app.agent_chat, true)?,
+                Some("cancel") => dictation::cancel(&mut app.agent_chat),
+                _ => return Err("dictate must be start, stop, send or cancel".into()),
+            }
+        }
     }
     if p.get("send_input").and_then(Value::as_bool) == Some(true) {
         // What Enter does: the box's text, with its picks, goes.
@@ -4282,6 +4305,10 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
 
 pub fn status(app: &SolveApp) -> Value {
     let c = &app.agent_chat;
+    #[cfg(not(target_arch = "wasm32"))]
+    let dictation = c.dictation.as_ref().map_or("off", |d| d.phase.id());
+    #[cfg(target_arch = "wasm32")]
+    let dictation = "off";
     let items: Vec<Value> = c
         .items
         .iter()
@@ -4336,6 +4363,7 @@ pub fn status(app: &SolveApp) -> Value {
         "window": app.preferences.agent_chat_window,
         "state": c.state().id(),
         "agent": c.agent,
+        "dictation": dictation,
         "images": c.images,
         "documents": c.documents,
         "authStatus": c.auth_status,

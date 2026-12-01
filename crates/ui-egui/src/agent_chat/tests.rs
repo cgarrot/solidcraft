@@ -5448,6 +5448,250 @@ fn the_connect_button_ends_the_agents_row() {
     );
 }
 
+/// A dictation program that reads a script for the tests: its lines come back one per frame,
+/// once it was asked to stop when `after_stop` (as a real program's transcript does); it counts
+/// the stops and the ends it was asked for.
+struct FakeDictation {
+    lines: std::collections::VecDeque<super::process::FromAgent>,
+    after_stop: bool,
+    stops: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    ends: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl FakeDictation {
+    fn new(lines: &[&str], after_stop: bool) -> (Self, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let stops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let ends = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        (Self { lines: Self::lines(lines), after_stop, stops: stops.clone(), ends }, stops)
+    }
+
+    /// One that ends without a word, leaving `stderr` behind.
+    fn ends_quietly(stderr: &[&str]) -> Self {
+        Self {
+            lines: [super::process::FromAgent::Exited(stderr.iter().map(|l| (*l).to_owned()).collect())].into_iter().collect(),
+            after_stop: false,
+            stops: Default::default(),
+            ends: Default::default(),
+        }
+    }
+
+    fn lines(lines: &[&str]) -> std::collections::VecDeque<super::process::FromAgent> {
+        lines.iter().map(|l| super::process::FromAgent::Line((*l).to_owned())).collect()
+    }
+}
+
+impl super::dictation::Speaker for FakeDictation {
+    fn poll(&mut self) -> Vec<super::process::FromAgent> {
+        if self.after_stop && self.stops.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Vec::new();
+        }
+        self.lines.pop_front().into_iter().collect()
+    }
+
+    fn stop(&mut self) {
+        self.stops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn end(&mut self, _wait: bool) {
+        self.ends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// The chat open and drawn, `command` its dictation program.
+fn dictation_chat(command: &str) -> crate::scenario::Harness {
+    let mut h = crate::scenario::Harness::new();
+    h.app.preferences.agent_dictation_command = command.into();
+    h.call("ui.agent_chat", json!({"open": true}));
+    h.app.agent_chat.detection = Some(Default::default());
+    h.frames(6);
+    h
+}
+
+fn dictation_status(h: &mut crate::scenario::Harness) -> String {
+    h.call("ui.agent_chat", json!({}))["result"]["dictation"].as_str().unwrap_or_default().to_owned()
+}
+
+/// The microphone shows when a dictation program is installed, and only then: a command that
+/// names no program hides it.
+#[test]
+fn the_microphone_shows_only_with_a_dictation_program() {
+    let missing = std::env::temp_dir().join("no-such-dictation-program").to_string_lossy().into_owned();
+    let mut h = dictation_chat(&missing);
+    assert!(solidcraft_ui_registry::rect_of("agent_chat:dictation").is_none(), "no program: no microphone");
+    let exe = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+    h.app.preferences.agent_dictation_command = exe;
+    h.frames(3);
+    let microphone = solidcraft_ui_registry::rect_of("agent_chat:dictation").expect("the microphone is drawn");
+    let send = solidcraft_ui_registry::rect_of("agent_chat:send").expect("the send action");
+    assert!(
+        microphone.right() <= send.left() + 0.5 && microphone.top() <= send.bottom() && microphone.bottom() >= send.top(),
+        "beside the send action: {microphone:?} {send:?}"
+    );
+}
+
+/// A missing program says so; a dictation that is not running cannot be stopped.
+#[test]
+fn a_missing_dictation_program_says_so() {
+    let missing = std::env::temp_dir().join("no-such-dictation-program").to_string_lossy().into_owned();
+    let mut h = dictation_chat(&missing);
+    let r = h.call("ui.agent_chat", json!({"dictate": "start"}));
+    let error = r["error"].as_str().unwrap_or_default().to_owned();
+    assert!(error.contains("no-such-dictation-program") && error.contains("not found"), "{r}");
+    let r = h.call("ui.agent_chat", json!({"dictate": "stop"}));
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("no dictation is running")), "{r}");
+    let r = h.call("ui.agent_chat", json!({"dictate": "shout"}));
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("dictate must be")), "{r}");
+    assert_eq!(dictation_status(&mut h), "off");
+    h.app.preferences.agent_dictation_command = "  ".into();
+    let r = h.call("ui.agent_chat", json!({"dictate": "start"}));
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("No dictation program")), "{r}");
+}
+
+/// The microphone stops a dictation and its transcript goes in the box, after a space when text
+/// is there; lines that are not the program's messages are ignored.
+#[test]
+fn the_microphone_stops_a_dictation_and_its_transcript_goes_in_the_box() {
+    let mut h = dictation_chat("");
+    let (fake, stops) = FakeDictation::new(&["not json at all", r#"{"transcribing":true}"#, r#"{"text":"Un trou de 6 mm"}"#], true);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.app.agent_chat.input = "Plate:".into();
+    h.frames(2);
+    assert_eq!(dictation_status(&mut h), "recording");
+    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0, "recording: not asked to stop");
+    assert!(solidcraft_ui_registry::rect_of("agent_chat:dictation").is_some(), "the stop disc is drawn");
+    h.step(&json!({"click": {"handle": "agent_chat:dictation"}})).unwrap();
+    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1, "the program was asked to stop once");
+    h.frames(3);
+    assert_eq!(h.app.agent_chat.input, "Plate: Un trou de 6 mm");
+    assert_eq!(dictation_status(&mut h), "off");
+    // Stopped, the program has the word until it answers; a cancel ends it there, with no transcript.
+    let (fake, stops) = FakeDictation::new(&[], true);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.frames(2);
+    h.call("ui.agent_chat", json!({"dictate": "stop"}));
+    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(dictation_status(&mut h), "transcribing");
+    h.call("ui.agent_chat", json!({"dictate": "cancel"}));
+    assert_eq!(dictation_status(&mut h), "off");
+    // Alone in the box, the transcript needs no space before it.
+    let (fake, _) = FakeDictation::new(&[r#"{"text":"  Perce la plaque  "}"#], true);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.call("ui.agent_chat", json!({"dictate": "stop"}));
+    h.frames(3);
+    assert_eq!(h.app.agent_chat.input, "Plate: Un trou de 6 mm Perce la plaque");
+    // Nothing understood: a word says so, and the box keeps its text.
+    let (fake, _) = FakeDictation::new(&[r#"{"text":"  "}"#], true);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.call("ui.agent_chat", json!({"dictate": "stop"}));
+    h.frames(3);
+    assert_eq!(h.app.agent_chat.input, "Plate: Un trou de 6 mm Perce la plaque");
+    assert!(matches!(h.app.agent_chat.items.last(), Some(Item::Notice { text, error: false }) if text == tr!("ui.agent_chat_dictation_nothing")));
+}
+
+/// Enter while the microphone records transcribes and sends the message.
+#[test]
+fn enter_during_a_dictation_sends_the_transcript() {
+    let mut h = dictation_chat("");
+    let (fake, _) = FakeDictation::new(&[r#"{"text":"Fais une plaque"}"#], true);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.app.agent_chat.caret_to = Some(0);
+    h.frames(4);
+    h.step(&json!({"key": "Enter"})).expect("key");
+    h.frames(4);
+    let last_user = h.app.agent_chat.items.iter().rev().find(|i| matches!(i, Item::User { .. }));
+    assert!(matches!(last_user, Some(Item::User { text, .. }) if text == "Fais une plaque"), "sent: {last_user:?}");
+    assert!(h.app.agent_chat.input.is_empty(), "nothing stays in the box");
+    assert_eq!(dictation_status(&mut h), "off");
+}
+
+/// Esc cancels a dictation: the program is ended, never asked for a transcript, and the box
+/// keeps its text.
+#[test]
+fn esc_cancels_a_dictation() {
+    let mut h = dictation_chat("");
+    let (fake, stops) = FakeDictation::new(&[r#"{"text":"never"}"#], true);
+    let ends = fake.ends.clone();
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.app.agent_chat.input = "keep".into();
+    h.frames(2);
+    h.step(&json!({"key": "Escape"})).expect("key");
+    h.frames(2);
+    assert_eq!(dictation_status(&mut h), "off");
+    assert_eq!(stops.load(std::sync::atomic::Ordering::SeqCst), 0, "no transcript asked");
+    assert!(ends.load(std::sync::atomic::Ordering::SeqCst) >= 1, "the program was ended");
+    assert_eq!(h.app.agent_chat.input, "keep");
+    assert!(h.app.agent_chat.items.is_empty(), "nothing to report: {:?}", h.app.agent_chat.items);
+}
+
+/// A program that fails, or that ends without a word, says why in the conversation.
+#[test]
+fn a_dictation_program_that_fails_says_why() {
+    let mut h = dictation_chat("");
+    let (fake, _) = FakeDictation::new(&[r#"{"error":"no microphone"}"#], false);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.frames(2);
+    assert!(
+        matches!(h.app.agent_chat.items.last(), Some(Item::Notice { text, error: true }) if text.contains("Voice dictation failed") && text.contains("no microphone")),
+        "{:?}",
+        h.app.agent_chat.items
+    );
+    assert_eq!(dictation_status(&mut h), "off");
+    let fake = FakeDictation::ends_quietly(&["", "ffmpeg: boom", "last words"]);
+    h.app.agent_chat.dictation = Some(super::dictation::recording(Box::new(fake)));
+    h.frames(4);
+    assert!(
+        matches!(h.app.agent_chat.items.last(), Some(Item::Notice { text, error: true }) if text.contains("ended without a transcript") && text.contains("ffmpeg: boom | last words")),
+        "{:?}",
+        h.app.agent_chat.items
+    );
+    assert_eq!(dictation_status(&mut h), "off");
+}
+
+/// The dictation command is a preference the control channel sets by name.
+#[test]
+fn the_dictation_command_is_a_preference() {
+    let mut h = dictation_chat("");
+    h.call("ui.prefs", json!({"agent_dictation_command": "whisper-cli"}));
+    assert_eq!(h.app.preferences.agent_dictation_command, "whisper-cli");
+    crate::prefs::open_at(&mut h.app, crate::prefs::PAGE_ASSISTANT);
+    h.frames(4);
+    assert!(solidcraft_ui_registry::rect_of("prefs:agent_dictation_command").is_some(), "the field is on the AI page");
+}
+
+/// A real program, end to end: a shell that says it records, waits to be asked, and prints a
+/// transcript. The capture itself is not SolidCraft's.
+#[cfg(unix)]
+#[test]
+fn a_dictation_program_runs_and_answers_through_its_pipes() {
+    let command = "sh -c \"echo '{\\\"recording\\\":true}'; read x; echo '{\\\"text\\\":\\\"hello from sh\\\"}'\"";
+    let mut h = dictation_chat(command);
+    let argv = super::acp::split_command(command);
+    assert_eq!(argv.len(), 3, "{argv:?}");
+    assert!(argv[2].starts_with("echo '{\"recording\":true}'") && argv[2].contains("hello from sh"), "{}", argv[2]);
+    let r = h.call("ui.agent_chat", json!({"dictate": "start"}));
+    assert!(r["error"].is_null(), "{r}");
+    let wait = |h: &mut crate::scenario::Harness, phase: &str| {
+        let began = std::time::Instant::now();
+        while dictation_status(h) != phase {
+            assert!(began.elapsed() < std::time::Duration::from_secs(30), "still {} after 30 s, wanted {phase}", dictation_status(h));
+            h.frame();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    wait(&mut h, "recording");
+    assert!(matches!(h.app.agent_chat.dictation.as_ref().map(|d| d.phase), Some(super::dictation::Phase::Recording)));
+    h.call("ui.agent_chat", json!({"dictate": "stop"}));
+    let began = std::time::Instant::now();
+    while h.app.agent_chat.input.is_empty() {
+        assert!(began.elapsed() < std::time::Duration::from_secs(30), "no transcript: {:?}", h.app.agent_chat.items);
+        h.frame();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(h.app.agent_chat.input, "hello from sh");
+    assert_eq!(dictation_status(&mut h), "off");
+    assert!(h.app.agent_chat.items.is_empty(), "{:?}", h.app.agent_chat.items);
+}
+
 /// A long message scrolls inside its box: the buttons under the box stay in the window (#2224).
 /// Measured against the panel's bottom once the agents on this machine have been looked for:
 /// what that finds (and the status it reports) arrives in its own time and may change what is
