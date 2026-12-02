@@ -2400,6 +2400,7 @@ impl SolveApp {
                 "view.parts_library" => {
                     self.preferences.library_open = v.get("visible").and_then(Value::as_bool).unwrap_or(!self.preferences.library_open)
                 }
+                "view.sheet" => self.preferences.sheet_open = v.get("visible").and_then(Value::as_bool).unwrap_or(!self.preferences.sheet_open),
                 // The Browser tree panel is a panel of the layout: closing it from its host menu
                 // leaves no way back, so this command opens it again (#16058). Closing it here
                 // closes it in the layout too, so a second toggle reads the closed state.

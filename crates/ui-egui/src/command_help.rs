@@ -388,6 +388,7 @@ pub const DOCUMENTED: &[&str] = &[
     "view.rename",
     "view.ribbon_tabs_only",
     "view.save",
+    "view.sheet",
     "view.spin",
     "view.tool",
     "view.visual_style",

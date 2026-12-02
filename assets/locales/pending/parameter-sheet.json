@@ -10,7 +10,9 @@
     "ui.sheet.bad_picture": "not a picture the application reads",
     "ui.sheet.no_parameter": "No parameter named {name} in this design.",
     "ui.sheet.mark": "Show field {n}",
-    "ui.sheet.hint": "Change a value and the design follows. A field’s number is where it is on the picture."
+    "ui.sheet.hint": "Change a value and the design follows. A field’s number is where it is on the picture.",
+    "cmd.view_sheet": "Parameter sheet",
+    "help.view.sheet": "Shows the parameter sheet: the design's main parameters beside a picture of it, each changed in place."
   },
   "fr": {
     "ui.sheet.title": "Fiche paramètres",
@@ -23,7 +25,9 @@
     "ui.sheet.bad_picture": "pas une image que l’application lit",
     "ui.sheet.no_parameter": "Aucun paramètre nommé {name} dans cette conception.",
     "ui.sheet.mark": "Voir le champ {n}",
-    "ui.sheet.hint": "Changez une valeur : la conception suit. Le numéro d’un champ est sa place sur l’image."
+    "ui.sheet.hint": "Changez une valeur : la conception suit. Le numéro d’un champ est sa place sur l’image.",
+    "cmd.view_sheet": "Fiche paramètres",
+    "help.view.sheet": "Affiche la fiche paramètres : les principaux paramètres de la conception à côté d’une image, modifiables sur place."
   },
   "de": {
     "ui.sheet.title": "Parameterblatt",
@@ -36,7 +40,9 @@
     "ui.sheet.bad_picture": "kein Bild, das die Anwendung liest",
     "ui.sheet.no_parameter": "Kein Parameter namens {name} in diesem Design.",
     "ui.sheet.mark": "Feld {n} anzeigen",
-    "ui.sheet.hint": "Ändern Sie einen Wert, das Design folgt. Die Nummer eines Feldes ist sein Ort auf dem Bild."
+    "ui.sheet.hint": "Ändern Sie einen Wert, das Design folgt. Die Nummer eines Feldes ist sein Ort auf dem Bild.",
+    "cmd.view_sheet": "Parameterblatt",
+    "help.view.sheet": "Zeigt das Parameterblatt: die wichtigsten Parameter des Designs neben einem Bild, jeweils direkt zu ändern."
   },
   "ar": {
     "ui.sheet.title": "بطاقة المعاملات",
@@ -49,7 +55,9 @@
     "ui.sheet.bad_picture": "ليست صورة يقرأها التطبيق",
     "ui.sheet.no_parameter": "لا معامل باسم {name} في هذا التصميم.",
     "ui.sheet.mark": "إظهار الحقل {n}",
-    "ui.sheet.hint": "غيّر قيمة ويتبع التصميم. رقم الحقل هو موضعه على الصورة."
+    "ui.sheet.hint": "غيّر قيمة ويتبع التصميم. رقم الحقل هو موضعه على الصورة.",
+    "cmd.view_sheet": "بطاقة المعاملات",
+    "help.view.sheet": "يعرض بطاقة المعاملات: أهم معاملات التصميم بجانب صورة له، ويمكن تغيير كل منها في مكانه."
   },
   "he": {
     "ui.sheet.title": "גיליון פרמטרים",
@@ -62,7 +70,9 @@
     "ui.sheet.bad_picture": "לא תמונה שהיישום קורא",
     "ui.sheet.no_parameter": "אין פרמטר בשם {name} בתכנון הזה.",
     "ui.sheet.mark": "הצגת השדה {n}",
-    "ui.sheet.hint": "שנו ערך והתכנון יעקוב. מספר השדה הוא מקומו בתמונה."
+    "ui.sheet.hint": "שנו ערך והתכנון יעקוב. מספר השדה הוא מקומו בתמונה.",
+    "cmd.view_sheet": "גיליון פרמטרים",
+    "help.view.sheet": "מציג את גיליון הפרמטרים: הפרמטרים העיקריים של התכנון לצד תמונה שלו, וכל אחד משתנה במקום."
   },
   "ja": {
     "ui.sheet.title": "パラメーターシート",
@@ -75,7 +85,9 @@
     "ui.sheet.bad_picture": "アプリケーションが読める画像ではありません",
     "ui.sheet.no_parameter": "この設計には {name} というパラメーターがありません。",
     "ui.sheet.mark": "フィールド {n} を表示",
-    "ui.sheet.hint": "値を変更すると設計が従います。フィールドの番号は画像上の位置です。"
+    "ui.sheet.hint": "値を変更すると設計が従います。フィールドの番号は画像上の位置です。",
+    "cmd.view_sheet": "パラメーターシート",
+    "help.view.sheet": "パラメーターシートを表示します。設計の主要なパラメーターを画像の横に並べ、その場で変更できます。"
   },
   "ko": {
     "ui.sheet.title": "매개변수 시트",
@@ -88,7 +100,9 @@
     "ui.sheet.bad_picture": "앱이 읽을 수 있는 이미지가 아닙니다",
     "ui.sheet.no_parameter": "이 설계에 {name}이라는 매개변수가 없습니다.",
     "ui.sheet.mark": "필드 {n} 보기",
-    "ui.sheet.hint": "값을 변경하면 설계가 따라갑니다. 필드의 번호는 그림 위의 위치입니다."
+    "ui.sheet.hint": "값을 변경하면 설계가 따라갑니다. 필드의 번호는 그림 위의 위치입니다.",
+    "cmd.view_sheet": "매개변수 시트",
+    "help.view.sheet": "매개변수 시트를 표시합니다. 설계의 주요 매개변수를 그림 옆에 보여 주며 제자리에서 변경할 수 있습니다."
   },
   "vi": {
     "ui.sheet.title": "Bảng tham số",
@@ -101,7 +115,9 @@
     "ui.sheet.bad_picture": "không phải ảnh ứng dụng đọc được",
     "ui.sheet.no_parameter": "Không có tham số tên {name} trong thiết kế này.",
     "ui.sheet.mark": "Hiện trường {n}",
-    "ui.sheet.hint": "Đổi một giá trị, thiết kế sẽ theo. Số của trường là vị trí của nó trên hình."
+    "ui.sheet.hint": "Đổi một giá trị, thiết kế sẽ theo. Số của trường là vị trí của nó trên hình.",
+    "cmd.view_sheet": "Bảng tham số",
+    "help.view.sheet": "Hiện bảng tham số: các tham số chính của thiết kế bên cạnh hình của nó, đổi ngay tại chỗ."
   },
   "zh": {
     "ui.sheet.title": "参数表",
@@ -114,6 +130,8 @@
     "ui.sheet.bad_picture": "不是应用程序能读取的图片",
     "ui.sheet.no_parameter": "这个设计里没有名为 {name} 的参数。",
     "ui.sheet.mark": "显示字段 {n}",
-    "ui.sheet.hint": "改一个值，设计随之更新。字段上的编号就是它在图上的位置。"
+    "ui.sheet.hint": "改一个值，设计随之更新。字段上的编号就是它在图上的位置。",
+    "cmd.view_sheet": "参数表",
+    "help.view.sheet": "显示参数表：设计的主要参数列在图片旁，可直接修改。"
   }
 }

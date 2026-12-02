@@ -286,6 +286,7 @@ pub(crate) fn execute(app: &mut SolveApp, id: &str, params: Value) -> Result<Val
             | "view.browser"
             | "view.parts_library"
             | "view.ribbon_tabs_only"
+            | "view.sheet"
             | "view.toolbar_reset_all"
             | "view.next_tab"
             | "view.previous_tab"

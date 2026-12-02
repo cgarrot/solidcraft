@@ -639,6 +639,10 @@ fn display_menu(app: &SolveApp) -> Menu {
     let mut browser = row("browser_tree", tr!(app, "cmd.view_browser"), "list", "view:browser_tree", crate::browser::panel_open(app));
     browser.tip = Some(tr!(app, "help.view.browser").to_owned());
     entries.push(browser);
+    // The parameter sheet: a design's main parameters beside a picture of it, each changed in place.
+    let mut sheet = row("sheet", tr!(app, "cmd.view_sheet"), "params", "view:sheet", app.preferences.sheet_open);
+    sheet.tip = Some(tr!(app, "help.view.sheet").to_owned());
+    entries.push(sheet);
     entries.extend([ui_kit::Item::sep(), ui_kit::Item::heading(tr!(app, "navbar.projection_heading"))]);
     for (perspective, key) in [(false, "navbar.orthographic"), (true, "navbar.perspective")] {
         let mut item = row(
@@ -695,6 +699,9 @@ fn display_pick(app: &mut SolveApp, item: &str) {
         }
         "browser_tree" => {
             let _ = app.run("view.browser", json!({}));
+        }
+        "sheet" => {
+            let _ = app.run("view.sheet", json!({}));
         }
         "agent_cursor" => app.ui.agent_cursor.show = !app.ui.agent_cursor.show,
         "agent_chat" => {
