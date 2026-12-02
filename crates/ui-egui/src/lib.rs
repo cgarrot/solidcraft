@@ -371,6 +371,7 @@ pub mod semantic_content;
 pub mod settings_profiles;
 #[cfg(test)]
 mod settings_profiles_tests;
+pub mod sheet_panel;
 pub mod sheet_rule_library;
 pub(crate) mod sheet_views;
 pub mod shell;
@@ -952,6 +953,8 @@ pub struct SolveApp {
     pub design_report: Option<design_report::DesignReport>,
     /// The Bill of Materials window, when open.
     pub bom: Option<bom_panel::BomPanel>,
+    /// The parameter sheet panel's state ([`sheet_panel`]).
+    pub sheet: Option<sheet_panel::SheetPanel>,
     material_card_review: Option<material_card_review::ReviewWindow>,
     /// Context menus, rename box and Properties window.
     pub menu: context_menu::MenuState,
@@ -1413,6 +1416,7 @@ impl SolveApp {
             sketch_report: None,
             design_report: None,
             bom: None,
+            sheet: None,
             material_card_review: None,
             menu: context_menu::MenuState::default(),
             gesture: mouse_gesture::State::default(),

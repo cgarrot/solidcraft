@@ -188,6 +188,7 @@ const ALLOWED_LITERALS: &[(&str, usize, &str)] = &[
     // Hidden below a mid-file test helper until #13497.
     ("blur_native.rs", 1, "a panel fill given the platform blur's alpha: the fill is the theme's"),
     ("file_load.rs", 1, "the black dimming behind the file-loading card"),
+    ("sheet_panel.rs", 1, "the untinted white over the sheet's picture: image data"),
     ("issue_report.rs", 1, "a shrunk screenshot's averaged pixels: image data"),
     (
         "viewport.rs",

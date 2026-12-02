@@ -198,3 +198,43 @@ The result reports new feature, joint or sketch regressions using the same check
 Parameter Sweep. A refused expression is an error for that variant; later variants still
 run. A variant with a rebuild regression has no metrics. Open bodies do not count toward
 volume or mass. The design and its undo history are unchanged.
+
+## A sheet with a picture
+
+The Parameters panel lists every parameter. A **parameter sheet** shows only the ones you change
+most, each beside its own picture of the design: View → **Parameter sheet** (or `panel.open`
+with `sheet`). The number on a field is the same on the picture; hold the pointer over one to see
+the other, click a mark to go to its field. A value changed there is `parameters.change`: the
+design follows at once, and each change is one undo step.
+
+A sheet is a small file beside the design, named after it: `BRIMNES.sc` has `BRIMNES.sheet.json`.
+With none, the panel offers **Create a sheet**, which writes one with every parameter of the
+design; from there you edit the file, by hand or with an agent.
+
+```json
+{
+  "picture": "brimnes.svg",
+  "view_box": [8, 4, 48, 56],
+  "sections": [
+    { "title": "Cabinet", "items": [
+      { "parameter": "W",   "label": "Width",  "at": [32, 2] },
+      { "parameter": "H",   "label": "Height", "at": [60, 32] },
+      { "parameter": "n_dr", "label": "Drawers" }
+    ]},
+    { "title": "Panels", "items": [ { "parameter": "t" } ] }
+  ]
+}
+```
+
+- `picture`: a picture file beside the sheet. An SVG is drawn in a square of 64 units (the same
+  grid as the application's icons: `path` and `circle` elements, strokes in `currentColor`), a PNG,
+  JPEG or WebP fills that square. Omit it for fields alone.
+- `view_box`: the part of that square to show, `[x, y, width, height]` in its units, for a
+  picture that is not square. The whole square unless given.
+- `sections`: groups of fields with a title. An `item` names a `parameter` as the Parameters panel
+  spells it, says what its `label` reads (the name unless given), and may carry `at`, the mark's
+  place `[x, y]` in the picture square. A parameter the design does not have is named in the
+  panel, and one the design drives is shown without a field.
+
+Unknown keys are refused, so a typo is reported rather than ignored. The panel reads the file
+again whenever it changes.

@@ -208,7 +208,7 @@ impl Picture {
 /// Decode a picture in any format the app reads, within limits (it came through the attachment
 /// checks already; a hostile header still can't ask for gigabytes here).
 #[cfg(not(target_arch = "wasm32"))]
-fn decode_picture(bytes: &[u8]) -> Option<egui::ColorImage> {
+pub(crate) fn decode_picture(bytes: &[u8]) -> Option<egui::ColorImage> {
     let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(20_000);

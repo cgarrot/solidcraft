@@ -8,6 +8,8 @@
 macro_rules! unpaged_preferences {
     ($next:ident $(, $rest:ident)* ; $($fields:tt)*) => {
         $next! { $($rest),* ; $($fields)*
+            /// The parameter sheet panel is shown ([`crate::sheet_panel`]).
+            sheet_open: bool = false;
             /// "Always allow" answers: per agent, the tools it may use without asking.
             agent_always_allow: std::collections::BTreeMap<String, Vec<String>> = Default::default();
             /// The agent a new conversation starts with (an agent's id; empty: the first one available).
