@@ -150,24 +150,21 @@ fn read_sheet(path: &Path) -> Result<Sheet, String> {
     Ok(sheet)
 }
 
-/// The marks of a sheet, numbered as its fields are.
+/// The marks of a sheet, numbered as its fields are: in the sheet's order, items with a place.
 fn marks(sheet: &Sheet) -> Vec<Mark> {
     let mut number = 0;
-    sheet
-        .sections
-        .iter()
-        .enumerate()
-        .flat_map(|(si, section)| {
-            section.items.iter().enumerate().filter_map(move |(ii, item)| {
-                let at = item.at?;
-                if !at[0].is_finite() || !at[1].is_finite() {
-                    return None;
-                }
-                number += 1;
-                Some(Mark { key: (si, ii), at, number })
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for (si, section) in sheet.sections.iter().enumerate() {
+        for (ii, item) in section.items.iter().enumerate() {
+            let Some(at) = item.at else { continue };
+            if !at[0].is_finite() || !at[1].is_finite() {
+                continue;
+            }
+            number += 1;
+            out.push(Mark { key: (si, ii), at, number });
+        }
+    }
+    out
 }
 
 /// The number a field's mark carries, when it has one.
@@ -547,6 +544,7 @@ mod tests {
         let sheet = h.app.sheet.as_ref().expect("the panel has state");
         assert!(sheet.sheet.is_some() && sheet.picture.is_some() && sheet.error.is_none(), "read: {:?}", sheet.error);
         let picture = solidcraft_ui_registry::rect_of("sheet:picture").expect("the picture is drawn");
+
         let field = solidcraft_ui_registry::rect_of("sheet:field:W").expect("the field is drawn");
         let mark = solidcraft_ui_registry::handle_at("sheet:mark:1").expect("one mark, for W");
         assert!(picture.height() / picture.width() > 1.1, "the view box is taller than wide (48 by 56): {picture:?}");
