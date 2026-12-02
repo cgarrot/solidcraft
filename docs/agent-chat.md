@@ -164,6 +164,18 @@ the accent colour when it is on; hold the pointer over one for what it does. In 
 left part wraps to a second line; the action keeps its place. Connect, Retry or Stop sits at the
 end of the agent's line.
 
+### A conversation again when its design reopens
+
+The chat forgets nothing that its agent can find again. Each connection's session is remembered
+for the agent and the design file it ran on (`agent_sessions`); when that file is opened again
+and the chat connects with no conversation shown, an agent that declares ACP's `loadSession` is
+asked `session/load` for it instead of `session/new`: the agent replays what was said as
+`session/update` messages (`user_message_chunk` for what the person asked is taken only during
+such a replay) and resumes its own memory of it. An agent without the capability, or a session
+it cannot find, starts a fresh one; the conversation then says so. A conversation that is still
+shown stays as it is (Stop keeps it): its next connection starts a fresh session. **New chat**
+forgets the remembered session, and the conversation that follows is remembered in its place.
+
 ### Voice dictation
 
 The microphone beside the send button records what you say and puts the transcript in the message

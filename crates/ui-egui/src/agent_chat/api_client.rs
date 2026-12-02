@@ -3414,7 +3414,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         b.prompt(&[PromptPart::Text("measure it".into())]);
         let events = wait_for_turn(&mut b);
@@ -3468,7 +3468,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         let wait = |b: &mut ApiBackend, events: &mut Vec<Event>| {
             let start = std::time::Instant::now();
@@ -3533,7 +3533,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         for text in ["one", "two"] {
             b.prompt(&[PromptPart::Text(text.into())]);
@@ -3605,7 +3605,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         let run = |b: &mut ApiBackend, f: &dyn Fn(&mut ApiBackend), want: usize| {
             f(b);
@@ -3659,7 +3659,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         let mut events = Vec::new();
         let start = std::time::Instant::now();
@@ -3713,7 +3713,7 @@ mod tests {
                 reasoning_effort: String::new(),
                 openai_responses,
             };
-            let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+            let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
             let mut backend = ApiBackend::start(cfg, ctx).unwrap();
             let selections = [None, Some(ServiceTier::Fast), Some(ServiceTier::Ultrafast), Some(ServiceTier::Default)];
             let path = if openai_responses { "responses" } else { "chat/completions" };
@@ -3834,7 +3834,7 @@ mod tests {
     }
 
     fn go_ctx() -> StartContext {
-        StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) }
+        StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) }
     }
 
     /// Wait until a scripted endpoint saw a request (ten seconds at most).
@@ -4286,7 +4286,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         let mut events = Vec::new();
         let start = std::time::Instant::now();
@@ -4432,7 +4432,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         b.prompt(&[PromptPart::Text("go".into())]);
         let events = wait_for_turn(&mut b);
@@ -4476,7 +4476,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let context = || StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let context = || StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         assert!(ApiBackend::start(config(false, Protocol::OpenAi), context()).is_err());
         assert!(ApiBackend::start(config(true, Protocol::Anthropic), context()).is_err());
         assert!(seen.lock().unwrap().is_empty(), "refusal must happen before any HTTP request");
@@ -4821,7 +4821,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         b.prompt(&[PromptPart::Text("look closer".into())]);
         let events = wait_for_turn(&mut b);
@@ -4874,7 +4874,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         b.prompt(&[PromptPart::Text("measure it".into())]);
         let events = wait_for_turn(&mut b);
@@ -4928,7 +4928,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         let view = |n: &str| PromptPart::Image { mime: "image/png".into(), base64: format!("V{n}") };
         b.prompt(&[PromptPart::Text("look 1".into()), view("1a"), view("1b")]);
@@ -4994,7 +4994,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         (ApiBackend::start(cfg, ctx).unwrap(), seen)
     }
 
@@ -5266,7 +5266,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
 
         b.prompt(&[PromptPart::Text("first".into())]);
@@ -5325,7 +5325,7 @@ mod tests {
             reasoning_effort: String::new(),
             openai_responses: false,
         };
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut b = ApiBackend::start(cfg, ctx).unwrap();
         b.prompt(&[PromptPart::Text("stream it".into())]);
         assert!(first_chunk_rx.recv_timeout(Duration::from_secs(10)).is_ok());

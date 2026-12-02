@@ -18,6 +18,8 @@ use super::process::{AgentProcess, FromAgent};
 enum Pending {
     Initialize,
     SessionNew,
+    /// A session the agent is asked to resume (`session/load`).
+    SessionLoad,
     Prompt,
     Authenticate,
     SetMode,
@@ -71,6 +73,10 @@ pub struct AcpBackend {
     next_id: u64,
     pending: HashMap<u64, Pending>,
     session: Option<String>,
+    /// The session to resume at the next `session/new` moment, when the agent can.
+    resume: Option<String>,
+    /// The session being resumed: its replayed messages are the conversation's.
+    loading: Option<String>,
     agent: String,
     images: bool,
     documents: bool,
@@ -114,6 +120,8 @@ impl AcpBackend {
             next_id: 0,
             pending: HashMap::new(),
             session: None,
+            resume: ctx.resume,
+            loading: None,
             agent: String::new(),
             images: false,
             documents: false,
@@ -146,6 +154,19 @@ impl AcpBackend {
         }
     }
 
+    /// Resume `session` when the agent can, else a new session.
+    fn open_session(&mut self) {
+        if let Some(session) = self.resume.take()
+            && acp::loads_sessions(&self.init)
+        {
+            self.loading = Some(session.clone());
+            let params = acp::session_load_params(&session, &self.cwd, self.bridge.as_ref(), &self.init, &self.note, self.claude);
+            self.request(Pending::SessionLoad, "session/load", params);
+        } else {
+            self.new_session();
+        }
+    }
+
     fn new_session(&mut self) {
         self.config_pending = None;
         self.pending.retain(|_, request| *request != Pending::SetConfig);
@@ -167,10 +188,18 @@ impl AcpBackend {
                         self.documents = acp::takes_documents(&v);
                         self.auth = acp::auth_methods(&v);
                         self.init = v;
+                        self.open_session();
+                    }
+                    // A session that could not be resumed: the conversation starts a new one, and
+                    // says so.
+                    (Pending::SessionLoad, Err((_code, message))) => {
+                        self.loading = None;
+                        out.push(Event::Notice { text: tr!("ui.agent_chat_resume_failed", error = &message), error: false });
                         self.new_session();
                     }
-                    (Pending::SessionNew, Ok(v)) => match v.get("sessionId").and_then(Value::as_str) {
+                    (Pending::SessionNew, Ok(v)) | (Pending::SessionLoad, Ok(v)) => match v.get("sessionId").and_then(Value::as_str) {
                         Some(s) => {
+                            self.loading = None;
                             // New chat has opened successfully: retire the old turn before Ready.
                             // Its late reply and cancellation deadline must not end the new turn.
                             if std::mem::take(&mut self.retired_turn) {
@@ -247,6 +276,13 @@ impl AcpBackend {
                             out.push(Event::Error(message));
                         }
                     }
+                }
+            }
+            // The person's own messages come back only while a session is being resumed: during a
+            // prompt the conversation already holds them.
+            Incoming::UserText { text } => {
+                if self.loading.is_some() {
+                    out.push(Event::User { text });
                 }
             }
             Incoming::Text { thought, text } => out.push(Event::Text { thought, text }),
@@ -352,6 +388,10 @@ impl AcpBackend {
 impl ChatBackend for AcpBackend {
     fn poll(&mut self) -> Vec<Event> {
         self.poll_at(Instant::now())
+    }
+
+    fn session_id(&self) -> Option<String> {
+        self.session.clone()
     }
 
     fn prompt(&mut self, parts: &[PromptPart]) {
@@ -554,7 +594,7 @@ while IFS= read -r line; do
 done
 "#;
         let argv = vec!["sh".into(), "-c".into(), script.into(), "fake-agent".into(), log.to_string_lossy().into_owned()];
-        let ctx = StartContext { cwd: dir.clone(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut backend = AcpBackend::start(&argv, ctx).unwrap();
         let ready = |backend: &mut AcpBackend| {
             let deadline = Instant::now() + Duration::from_secs(20);
@@ -587,12 +627,102 @@ done
     }
 
     fn ready_backend() -> Result<AcpBackend, String> {
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut backend = AcpBackend::start(&["sh".into(), "-c".into(), "cat >/dev/null".into()], ctx)?;
         let mut events = Vec::new();
         backend.handle(Incoming::Reply { id: 1, result: Ok(json!({"agentInfo":{"name":"fake"}})) }, &mut events);
         backend.handle(Incoming::Reply { id: 2, result: Ok(json!({"sessionId":"s1"})) }, &mut events);
         Ok(backend)
+    }
+
+    /// An agent that can resume sessions (`loadSession`): asked for one, it replays the
+    /// conversation as updates, then answers with the same session id. `fails`: it answers that it
+    /// cannot; `can`: it declares the capability. Every request it gets is logged.
+    fn resuming_agent(dir: &std::path::Path, fails: bool, can: bool) -> Vec<String> {
+        let script = format!(
+            r#"
+log="$1"
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *"session/load"*)
+      printf '%s\n' "load" >> "$log"
+      s=$(printf '%s' "$line" | sed -n 's/.*"sessionId":"\([^"]*\)".*/\1/p')
+      if [ "{fail}" = 1 ]; then printf '{{"jsonrpc":"2.0","id":%s,"error":{{"code":-32602,"message":"no such session"}}}}\n' "$id"; continue; fi
+      printf '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"%s","update":{{"sessionUpdate":"user_message_chunk","content":{{"type":"text","text":"Fais une plaque"}}}}}}}}\n' "$s"
+      printf '{{"jsonrpc":"2.0","method":"session/update","params":{{"sessionId":"%s","update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"La voila."}}}}}}}}\n' "$s"
+      printf '{{"jsonrpc":"2.0","id":%s,"result":{{"sessionId":"%s"}}}}\n' "$id" "$s" ;;
+    *"session/new"*) printf '%s\n' "new" >> "$log"; printf '{{"jsonrpc":"2.0","id":%s,"result":{{"sessionId":"fresh"}}}}\n' "$id" ;;
+    *'"method":"initialize"'*) printf '{{"jsonrpc":"2.0","id":%s,"result":{{"agentInfo":{{"name":"fake"}},"agentCapabilities":{{"loadSession":{can}}}}}}}\n' "$id" ;;
+  esac
+done
+"#,
+            fail = if fails { 1 } else { 0 },
+            can = if can { "true" } else { "false" },
+        );
+        vec!["sh".into(), "-c".into(), script, "fake-agent".into(), dir.join("requests.log").to_string_lossy().into_owned()]
+    }
+
+    fn drive_until_ready(backend: &mut AcpBackend) -> Vec<Event> {
+        let mut events = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !events.iter().any(|event| matches!(event, Event::Ready { .. })) {
+            events.extend(backend.poll());
+            assert!(!events.iter().any(|event| matches!(event, Event::Exited { .. })), "{events:?}");
+            assert!(Instant::now() < deadline, "the fake agent did not become ready: {events:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        events
+    }
+
+    #[test]
+    fn a_stored_session_is_resumed_when_the_agent_can() {
+        let dir = std::env::temp_dir().join(format!("sc-resume-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let log = dir.join("requests.log");
+        // Resumed: the replay is the conversation, the session is the one asked for.
+        let argv = resuming_agent(&dir, false, true);
+        let ctx = StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: Some("old".into()), wake: Box::new(|| {}) };
+        let mut backend = AcpBackend::start(&argv, ctx).unwrap();
+        let events = drive_until_ready(&mut backend);
+        assert_eq!(ChatBackend::session_id(&backend).as_deref(), Some("old"));
+        let said: Vec<String> = events
+            .iter()
+            .filter_map(|event| match event {
+                Event::User { text } => Some(format!("user {text}")),
+                Event::Text { thought: false, text } => Some(format!("agent {text}")),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(said, ["user Fais une plaque", "agent La voila."], "{events:?}");
+        let asked = std::fs::read_to_string(&log).unwrap();
+        assert!(asked.contains("load") && !asked.contains("new"), "{asked}");
+        backend.shutdown(true);
+
+        // A session the agent cannot find: it says so, a fresh session opens and the chat is told.
+        let _ = std::fs::remove_file(&log);
+        let argv = resuming_agent(&dir, true, true);
+        let ctx = StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: Some("gone".into()), wake: Box::new(|| {}) };
+        let mut backend = AcpBackend::start(&argv, ctx).unwrap();
+        let events = drive_until_ready(&mut backend);
+        assert!(events.iter().any(|event| matches!(event, Event::Notice { text, error: false } if text.contains("no such session"))), "{events:?}");
+        assert_eq!(ChatBackend::session_id(&backend).as_deref(), Some("fresh"), "{events:?}");
+        let asked = std::fs::read_to_string(&log).unwrap();
+        assert!(asked.contains("load") && asked.contains("new"), "{asked}");
+        backend.shutdown(true);
+
+        // An agent without the capability opens a new session, whatever was stored.
+        let _ = std::fs::remove_file(&log);
+        let argv = resuming_agent(&dir, false, false);
+        let ctx = StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: Some("old".into()), wake: Box::new(|| {}) };
+        let mut backend = AcpBackend::start(&argv, ctx).unwrap();
+        let events = drive_until_ready(&mut backend);
+        assert_eq!(ChatBackend::session_id(&backend).as_deref(), Some("fresh"), "{events:?}");
+        assert!(!events.iter().any(|event| matches!(event, Event::User { .. })), "{events:?}");
+        let asked = std::fs::read_to_string(&log).unwrap();
+        assert!(!asked.contains("load") && asked.contains("new"), "{asked}");
+        backend.shutdown(true);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -772,7 +902,7 @@ done
 
     #[test]
     fn config_updates_and_replies_are_isolated_to_the_active_session() {
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut backend = AcpBackend::start(&["sh".into(), "-c".into(), "cat >/dev/null".into()], ctx).unwrap();
         let mut events = Vec::new();
         backend.handle(Incoming::Reply { id: 1, result: Ok(json!({"agentInfo":{"name":"fake"}})) }, &mut events);
@@ -812,7 +942,7 @@ done
     /// A refused model is the picker's business, not an error of the chat; signing in stays as it was.
     #[test]
     fn a_refused_model_is_reported_as_such() {
-        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, wake: Box::new(|| {}) };
+        let ctx = StartContext { cwd: std::env::temp_dir(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
         let mut backend = AcpBackend::start(&["sh".into(), "-c".into(), "cat >/dev/null".into()], ctx).unwrap();
         let mut events = Vec::new();
         backend.handle(Incoming::Reply { id: 1, result: Ok(json!({"agentInfo":{"name":"fake"}})) }, &mut events);

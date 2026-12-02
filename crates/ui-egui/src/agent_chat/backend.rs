@@ -131,6 +131,16 @@ pub enum Event {
     },
     /// What it says about its login.
     AuthStatus(String),
+    /// A message the person sent in a session the agent resumed: replayed for the conversation.
+    User {
+        text: String,
+    },
+    /// Something to say in the conversation that changes no state (a resumed session that could
+    /// not be found, then a fresh one).
+    Notice {
+        text: String,
+        error: bool,
+    },
     /// Its own modes (an ACP agent's `modes`: ask, accept edits, plan, …) and the current one.
     Modes {
         current: String,
@@ -176,12 +186,20 @@ pub struct StartContext {
     pub tools: Option<std::sync::mpsc::Sender<crate::ControlRequest>>,
     /// Wakes the window when something arrives.
     pub wake: Box<dyn Fn() + Send + Sync>,
+    /// The session to resume, when the conversation holds none yet and the agent had one on this
+    /// design: an ACP agent that can (`agentCapabilities.loadSession`) is asked `session/load`
+    /// instead of `session/new`, and replays its history.
+    pub resume: Option<String>,
 }
 
 /// A chat backend. Methods never block the frame; replies arrive through [`ChatBackend::poll`].
 pub trait ChatBackend {
     /// What arrived since the last call.
     fn poll(&mut self) -> Vec<Event>;
+    /// The agent's id for the open session, to find it again when the design reopens.
+    fn session_id(&self) -> Option<String> {
+        None
+    }
     /// Send a message (the panel only sends one after [`Event::Ready`] and while no turn runs).
     fn prompt(&mut self, parts: &[PromptPart]);
     /// Stop the message being answered; open permission questions count as cancelled.

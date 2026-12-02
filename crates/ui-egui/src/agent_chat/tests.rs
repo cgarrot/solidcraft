@@ -2775,7 +2775,7 @@ while IFS= read -r line; do
 done
 "#;
     let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string(), "fake-agent".to_string(), log.to_string_lossy().into_owned()];
-    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, wake: Box::new(|| {}) };
+    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.agent_chat.backend = Some(Box::new(acp_client::AcpBackend::start(&argv, start).unwrap()));
     app.agent_chat.state = Some(State::Starting);
@@ -2895,7 +2895,7 @@ while IFS= read -r line; do
 done
 "#;
     let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string(), "fake-agent".to_string(), log.to_string_lossy().into_owned()];
-    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, wake: Box::new(|| {}) };
+    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.agent_chat.backend = Some(Box::new(acp_client::AcpBackend::start(&argv, start).unwrap()));
     app.agent_chat.state = Some(State::Starting);
@@ -2958,7 +2958,7 @@ done
 "#;
     let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string(), "fake-agent".to_string(), log.to_string_lossy().into_owned()];
     let bridge = acp::McpBridge { cli: dir.join("solidcraft-cli"), port: 7878, allow_paths: Vec::new() };
-    let start = backend::StartContext { cwd: dir.clone(), bridge: Some(bridge.clone()), tools: None, wake: Box::new(|| {}) };
+    let start = backend::StartContext { cwd: dir.clone(), bridge: Some(bridge.clone()), tools: None, resume: None, wake: Box::new(|| {}) };
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.agent_chat.backend = Some(Box::new(acp_client::AcpBackend::start(&argv, start).unwrap()));
     app.agent_chat.state = Some(State::Starting);
@@ -3910,6 +3910,7 @@ done
         cwd: dir.clone(),
         bridge: None,
         tools: None,
+        resume: None,
         wake: Box::new(move || {
             let _ = wake_tx.send(());
         }),
@@ -4080,7 +4081,7 @@ while IFS= read -r line; do
 done
 "#;
     let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string(), "fake-agent".to_string(), log.to_string_lossy().into_owned()];
-    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, wake: Box::new(|| {}) };
+    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.agent_chat.backend = Some(Box::new(acp_client::AcpBackend::start(&argv, start).unwrap()));
     app.agent_chat.state = Some(State::Starting);
@@ -4137,7 +4138,7 @@ while IFS= read -r line; do
 done
 "#;
     let argv = vec!["sh".to_string(), "-c".to_string(), script.to_string(), "fake-agent".to_string(), log.to_string_lossy().into_owned()];
-    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, wake: Box::new(|| {}) };
+    let start = backend::StartContext { cwd: dir.clone(), bridge: None, tools: None, resume: None, wake: Box::new(|| {}) };
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     app.agent_chat.backend = Some(Box::new(acp_client::AcpBackend::start(&argv, start).unwrap()));
     app.agent_chat.state = Some(State::Starting);
@@ -5690,6 +5691,66 @@ fn a_dictation_program_runs_and_answers_through_its_pipes() {
     assert_eq!(h.app.agent_chat.input, "hello from sh");
     assert_eq!(dictation_status(&mut h), "off");
     assert!(h.app.agent_chat.items.is_empty(), "{:?}", h.app.agent_chat.items);
+}
+
+/// A backend that only knows its session, for the resume bookkeeping.
+struct SessionBackend(&'static str);
+
+impl ChatBackend for SessionBackend {
+    fn poll(&mut self) -> Vec<Event> {
+        Vec::new()
+    }
+    fn session_id(&self) -> Option<String> {
+        Some(self.0.to_owned())
+    }
+    fn prompt(&mut self, _parts: &[PromptPart]) {}
+    fn cancel(&mut self) {}
+    fn new_session(&mut self) {}
+    fn answer_permission(&mut self, _key: u64, _option: Option<&str>) {}
+    fn authenticate(&mut self, _method: &str) {}
+    fn shutdown(&mut self, _wait: bool) {}
+}
+
+/// A conversation is resumed when its design file opens again: with nothing shown, the chat
+/// connects by asking for the session its agent last ran on that file; a conversation that is
+/// shown stays, and its agent starts a fresh one; each connection's session is kept for next
+/// time; New chat forgets the old one.
+#[test]
+fn a_conversation_is_resumed_when_its_design_reopens() {
+    let (mut app, _script, _ctx) = app_with_script();
+    app.preferences.agents.push(agents::AgentConfig { id: "test-agent".into(), name: "Test agent".into(), ..Default::default() });
+    app.agent_chat.agent_id = Some("test-agent".into());
+    // The agent the chat would connect: whichever it lists as current.
+    let current = agents::current(&app).map(|e| e.id.clone()).expect("an agent to connect");
+    assert_eq!(current, "test-agent");
+    let key = super::session_key(&current, "/home/sam/Plate.sc");
+    app.session.path = Some("/home/sam/Plate.sc".into());
+    app.preferences.agent_sessions.insert(key.clone(), "old".into());
+    app.agent_chat.agent_id = Some(current.clone());
+    assert_eq!(super::resumable_session(&app).as_deref(), Some("old"), "nothing shown: the stored session is resumed");
+    app.agent_chat.items.push(Item::Agent { thought: false, text: "shown already".into() });
+    assert_eq!(super::resumable_session(&app), None, "a conversation that is shown stays as it is");
+    app.agent_chat.items.clear();
+    app.session.path = None;
+    assert_eq!(super::resumable_session(&app), None, "a design that was never saved has no session to find");
+    app.session.path = Some("/home/sam/Plate.sc".into());
+
+    // The session of each connection is kept for when the design opens again.
+    app.agent_chat.running_id = current.clone();
+    app.agent_chat.backend = Some(Box::new(SessionBackend("new-1")));
+    super::remember_session(&mut app);
+    assert_eq!(app.preferences.agent_sessions.get(&key).map(String::as_str), Some("new-1"));
+    let other = super::session_key("codex", "/home/sam/Plate.sc");
+    app.agent_chat.running_id = "codex".into();
+    super::remember_session(&mut app);
+    assert!(app.preferences.agent_sessions.contains_key(&other), "one session per agent");
+    app.agent_chat.running_id = current.clone();
+    assert_eq!(super::resumable_session(&app).as_deref(), Some("new-1"), "the chat's agent is the one asked");
+
+    // New chat forgets the session of the running agent on this file.
+    super::new_chat(&mut app);
+    assert!(!app.preferences.agent_sessions.contains_key(&key), "New chat: nothing to resume next time");
+    assert!(app.preferences.agent_sessions.contains_key(&other), "the other agent's session stays");
 }
 
 /// A long message scrolls inside its box: the buttons under the box stay in the window (#2224).

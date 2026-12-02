@@ -676,6 +676,8 @@ pub struct AgentChat {
     /// The voice dictation in progress in the box ([`dictation`]): none when idle.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) dictation: Option<dictation::Dictation>,
+    /// The session the next connection resumes when the agent can ([`resumable_session`]).
+    resume_next: Option<String>,
     turn: Option<Turn>,
     /// The design as the agent last saw it: at the end of its last turn that it answered or worked
     /// in. The next message tells it when the design is no longer that one (#10854).
@@ -1288,6 +1290,11 @@ impl AgentChat {
                 }
             }
             Event::AuthStatus(s) => self.auth_status = Some(s),
+            // A message the person sent in a resumed session, replayed by the agent.
+            Event::User { text } => {
+                self.push(Item::User { text, image: false, pictures: Vec::new(), context: Context::default(), files: Vec::new() })
+            }
+            Event::Notice { text, error } => self.notice(text, error),
             Event::Usage(usage) => {
                 if !usage.is_empty() {
                     match &mut self.usage {
@@ -1484,6 +1491,7 @@ fn working_dir() -> std::path::PathBuf {
 /// Start the agent: the chat's control endpoint for its MCP bridge if needed, the process.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn connect(app: &mut SolveApp, ctx: &egui::Context) {
+    app.agent_chat.resume_next = resumable_session(app);
     disconnect(app);
     let entry = agents::current(app);
     let mut starter = app.agent_chat.control_starter.take();
@@ -1557,7 +1565,13 @@ pub(crate) fn connect_on(
     let plans = cwd.join(acp::PLANS_FOLDER);
     tidy_plans(&plans, std::time::SystemTime::now());
     chat.plans = Some(plans);
-    let start = backend::StartContext { cwd, bridge, tools: chat.tools_tx.clone(), wake: Box::new(move || wake.request_repaint()) };
+    let start = backend::StartContext {
+        cwd,
+        bridge,
+        tools: chat.tools_tx.clone(),
+        resume: chat.resume_next.take(),
+        wake: Box::new(move || wake.request_repaint()),
+    };
     let started: Result<Box<dyn ChatBackend>, String> = match entry.kind {
         agents::Kind::Acp if entry.argv.is_empty() => Err(tr!("ui.agent_chat_none_found").to_string()),
         agents::Kind::Acp => acp_client::AcpBackend::start(&entry.argv, start).map(|b| Box::new(b) as Box<dyn ChatBackend>),
@@ -2487,7 +2501,50 @@ pub fn continue_task(app: &mut SolveApp) {
 /// New chat: stop what runs (as Stop does), clear the conversation and the queue, and start a
 /// fresh session with the selected agent; the agent and its mode stay, the design's undo
 /// history is untouched.
+/// The stored sessions of one agent and design file, kept for the next connection.
+const MAX_STORED_SESSIONS: usize = 256;
+
+/// Under which a session is stored: the agent and the design file it ran on.
+fn session_key(agent: &str, path: &str) -> String {
+    format!("{agent}\n{path}")
+}
+
+/// The session the chat resumes when it next connects: the one its agent last ran on this design
+/// file, when the conversation holds nothing yet (one that is shown stays as it is, and its agent
+/// starts a fresh session). Nothing on a design that was never saved.
+fn resumable_session(app: &SolveApp) -> Option<String> {
+    if !app.agent_chat.items.is_empty() {
+        return None;
+    }
+    let agent = agents::current(app).map(|e| e.id.clone())?;
+    let path = app.session.path.as_deref()?;
+    app.preferences.agent_sessions.get(&session_key(&agent, path)).cloned()
+}
+
+/// The agent's session, as the connection opened it: kept for when the design is opened again.
+fn remember_session(app: &mut SolveApp) {
+    let (Some(session), Some(path)) = (app.agent_chat.backend.as_ref().and_then(|b| b.session_id()), app.session.path.as_deref()) else { return };
+    if session.is_empty() {
+        return;
+    }
+    let agent = app.agent_chat.running_id.clone();
+    let key = session_key(&agent, path);
+    let sessions = &mut app.preferences.agent_sessions;
+    if sessions.get(&key) != Some(&session) {
+        sessions.insert(key, session);
+    }
+    while sessions.len() > MAX_STORED_SESSIONS {
+        if sessions.pop_first().is_none() {
+            break;
+        }
+    }
+}
+
 pub fn new_chat(app: &mut SolveApp) {
+    // A new conversation replaces the one that would be resumed.
+    if let Some(path) = app.session.path.as_deref() {
+        app.preferences.agent_sessions.remove(&session_key(&app.agent_chat.running_id, path));
+    }
     let running = app.agent_chat.state() == State::Busy;
     if running {
         cancel(app);
@@ -3685,6 +3742,9 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
             _ => None,
         };
         let refused = if matches!(e, Event::ModelRejected(_)) { app.agent_chat.model_revert.as_ref().map(|r| r.saved.clone()) } else { None };
+        if ready {
+            remember_session(app);
+        }
         match app.agent_chat.on_event(e) {
             Some(Outcome::TurnEnd) => {
                 let ended_on_other_tab = !is_turn_on_active_tab(app);

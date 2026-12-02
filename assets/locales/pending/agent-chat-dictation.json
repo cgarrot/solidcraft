@@ -15,7 +15,8 @@
     "ui.agent_chat_dictation_no_start": "The dictation program did not start recording.",
     "ui.agent_chat_dictation_ended": "The dictation program ended without a transcript.",
     "ui.agent_chat_dictation": "Voice dictation",
-    "ui.agent_chat_dictation_hint": "The program the microphone runs, for example pi-voice-stt: it records until it is asked to stop, then prints what was said as one JSON line. Empty hides the microphone."
+    "ui.agent_chat_dictation_hint": "The program the microphone runs, for example pi-voice-stt: it records until it is asked to stop, then prints what was said as one JSON line. Empty hides the microphone.",
+    "ui.agent_chat_resume_failed": "The previous conversation could not be restored ({error}); a new one started."
   },
   "fr": {
     "ui.agent_chat_dictate": "Dicter",
@@ -33,7 +34,8 @@
     "ui.agent_chat_dictation_no_start": "Le programme de dictée n’a pas commencé à enregistrer.",
     "ui.agent_chat_dictation_ended": "Le programme de dictée s’est terminé sans transcription.",
     "ui.agent_chat_dictation": "Dictée vocale",
-    "ui.agent_chat_dictation_hint": "Le programme que le microphone lance, par exemple pi-voice-stt : il enregistre jusqu’à ce qu’on lui demande de s’arrêter, puis il écrit ce qui a été dit sur une ligne JSON. Vide masque le microphone."
+    "ui.agent_chat_dictation_hint": "Le programme que le microphone lance, par exemple pi-voice-stt : il enregistre jusqu’à ce qu’on lui demande de s’arrêter, puis il écrit ce qui a été dit sur une ligne JSON. Vide masque le microphone.",
+    "ui.agent_chat_resume_failed": "La conversation précédente n’a pas pu être retrouvée ({error}) ; une nouvelle a été lancée."
   },
   "de": {
     "ui.agent_chat_dictate": "Diktieren",
@@ -51,7 +53,8 @@
     "ui.agent_chat_dictation_no_start": "Das Diktierprogramm hat die Aufnahme nicht gestartet.",
     "ui.agent_chat_dictation_ended": "Das Diktierprogramm wurde ohne Transkript beendet.",
     "ui.agent_chat_dictation": "Sprachdiktat",
-    "ui.agent_chat_dictation_hint": "Das Programm, das das Mikrofon startet, zum Beispiel pi-voice-stt: Es nimmt auf, bis es zum Stoppen aufgefordert wird, und gibt das Gesagte dann als eine JSON-Zeile aus. Leer blendet das Mikrofon aus."
+    "ui.agent_chat_dictation_hint": "Das Programm, das das Mikrofon startet, zum Beispiel pi-voice-stt: Es nimmt auf, bis es zum Stoppen aufgefordert wird, und gibt das Gesagte dann als eine JSON-Zeile aus. Leer blendet das Mikrofon aus.",
+    "ui.agent_chat_resume_failed": "Das vorherige Gespräch konnte nicht wiederhergestellt werden ({error}); ein neues wurde gestartet."
   },
   "ar": {
     "ui.agent_chat_dictate": "إملاء",
@@ -69,7 +72,8 @@
     "ui.agent_chat_dictation_no_start": "لم يبدأ برنامج الإملاء التسجيل.",
     "ui.agent_chat_dictation_ended": "انتهى برنامج الإملاء دون تفريغ نصي.",
     "ui.agent_chat_dictation": "الإملاء الصوتي",
-    "ui.agent_chat_dictation_hint": "البرنامج الذي يشغّله الميكروفون، مثل pi-voice-stt: يسجّل حتى يُطلب منه التوقف، ثم يكتب ما قيل في سطر JSON واحد. تركه فارغًا يخفي الميكروفون."
+    "ui.agent_chat_dictation_hint": "البرنامج الذي يشغّله الميكروفون، مثل pi-voice-stt: يسجّل حتى يُطلب منه التوقف، ثم يكتب ما قيل في سطر JSON واحد. تركه فارغًا يخفي الميكروفون.",
+    "ui.agent_chat_resume_failed": "تعذّر استعادة المحادثة السابقة ({error})؛ بدأت محادثة جديدة."
   },
   "he": {
     "ui.agent_chat_dictate": "הכתבה",
@@ -87,7 +91,8 @@
     "ui.agent_chat_dictation_no_start": "תוכנת ההכתבה לא התחילה להקליט.",
     "ui.agent_chat_dictation_ended": "תוכנת ההכתבה הסתיימה ללא תמליל.",
     "ui.agent_chat_dictation": "הכתבה קולית",
-    "ui.agent_chat_dictation_hint": "התוכנה שהמיקרופון מפעיל, למשל pi-voice-stt: היא מקליטה עד שמבקשים ממנה לעצור, ואז כותבת את מה שנאמר בשורת JSON אחת. השארת השדה ריקה מסתירה את המיקרופון."
+    "ui.agent_chat_dictation_hint": "התוכנה שהמיקרופון מפעיל, למשל pi-voice-stt: היא מקליטה עד שמבקשים ממנה לעצור, ואז כותבת את מה שנאמר בשורת JSON אחת. השארת השדה ריקה מסתירה את המיקרופון.",
+    "ui.agent_chat_resume_failed": "לא ניתן היה לשחזר את השיחה הקודמת ({error}); שיחה חדשה החלה."
   },
   "ja": {
     "ui.agent_chat_dictate": "音声入力",
@@ -105,7 +110,8 @@
     "ui.agent_chat_dictation_no_start": "音声入力プログラムが録音を開始しませんでした。",
     "ui.agent_chat_dictation_ended": "音声入力プログラムが文字起こしなしで終了しました。",
     "ui.agent_chat_dictation": "音声入力",
-    "ui.agent_chat_dictation_hint": "マイクが起動するプログラムです (例: pi-voice-stt)。停止を求められるまで録音し、話した内容を 1 行の JSON として出力します。空にするとマイクは表示されません。"
+    "ui.agent_chat_dictation_hint": "マイクが起動するプログラムです (例: pi-voice-stt)。停止を求められるまで録音し、話した内容を 1 行の JSON として出力します。空にするとマイクは表示されません。",
+    "ui.agent_chat_resume_failed": "以前の会話を復元できませんでした（{error}）。新しい会話を開始しました。"
   },
   "ko": {
     "ui.agent_chat_dictate": "음성 받아쓰기",
@@ -123,7 +129,8 @@
     "ui.agent_chat_dictation_no_start": "받아쓰기 프로그램이 녹음을 시작하지 않았습니다.",
     "ui.agent_chat_dictation_ended": "받아쓰기 프로그램이 받아쓰기 없이 종료되었습니다.",
     "ui.agent_chat_dictation": "음성 받아쓰기",
-    "ui.agent_chat_dictation_hint": "마이크가 실행하는 프로그램입니다 (예: pi-voice-stt). 중지 요청까지 녹음한 뒤 말한 내용을 JSON 한 줄로 출력합니다. 비워 두면 마이크가 숨겨집니다."
+    "ui.agent_chat_dictation_hint": "마이크가 실행하는 프로그램입니다 (예: pi-voice-stt). 중지 요청까지 녹음한 뒤 말한 내용을 JSON 한 줄로 출력합니다. 비워 두면 마이크가 숨겨집니다.",
+    "ui.agent_chat_resume_failed": "이전 대화를 복원할 수 없습니다({error}). 새 대화를 시작했습니다."
   },
   "vi": {
     "ui.agent_chat_dictate": "Đọc chính tả",
@@ -141,7 +148,8 @@
     "ui.agent_chat_dictation_no_start": "Chương trình đọc chính tả chưa bắt đầu ghi âm.",
     "ui.agent_chat_dictation_ended": "Chương trình đọc chính tả đã kết thúc mà không có bản chữ.",
     "ui.agent_chat_dictation": "Đọc chính tả bằng giọng nói",
-    "ui.agent_chat_dictation_hint": "Chương trình mà nút micrô chạy, ví dụ pi-voice-stt: nó ghi âm đến khi được yêu cầu dừng, rồi in lời đã nói thành một dòng JSON. Để trống sẽ ẩn micrô."
+    "ui.agent_chat_dictation_hint": "Chương trình mà nút micrô chạy, ví dụ pi-voice-stt: nó ghi âm đến khi được yêu cầu dừng, rồi in lời đã nói thành một dòng JSON. Để trống sẽ ẩn micrô.",
+    "ui.agent_chat_resume_failed": "Không thể khôi phục cuộc trò chuyện trước ({error}); đã bắt đầu cuộc mới."
   },
   "zh": {
     "ui.agent_chat_dictate": "语音听写",
@@ -159,6 +167,7 @@
     "ui.agent_chat_dictation_no_start": "听写程序没有开始录音。",
     "ui.agent_chat_dictation_ended": "听写程序已结束，没有转写结果。",
     "ui.agent_chat_dictation": "语音听写",
-    "ui.agent_chat_dictation_hint": "麦克风按钮运行的程序，例如 pi-voice-stt：它一直录音，直到被要求停止，然后把说的话打印成一行 JSON。留空则隐藏麦克风。"
+    "ui.agent_chat_dictation_hint": "麦克风按钮运行的程序，例如 pi-voice-stt：它一直录音，直到被要求停止，然后把说的话打印成一行 JSON。留空则隐藏麦克风。",
+    "ui.agent_chat_resume_failed": "无法恢复之前的对话（{error}）；已开始新的对话。"
   }
 }

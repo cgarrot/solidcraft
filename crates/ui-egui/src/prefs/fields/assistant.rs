@@ -36,6 +36,10 @@ macro_rules! assistant_preferences {
             /// (docs/agent-chat.md). Empty hides the button. Found on PATH and in the usual command
             /// folders.
             agent_dictation_command: String = String::from("pi-voice-stt"), PAGE_ASSISTANT;
+            /// For each agent and design file, the agent's session the conversation last ran
+            /// (`"<agent id>\n<design path>"` → session id): when the design reopens and the chat
+            /// connects with no conversation shown, an ACP agent that can is asked to resume it.
+            agent_sessions: std::collections::BTreeMap<String, String> = Default::default(), PAGE_ASSISTANT;
             /// Discovered agents removed by the user; refreshing discovery does not bring them back.
             agent_hidden_discovered: std::collections::BTreeSet<String> = Default::default(), PAGE_ASSISTANT;
             /// An agent's slow commands over the control channel (MCP) compute off the window thread,

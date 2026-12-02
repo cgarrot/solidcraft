@@ -617,6 +617,21 @@ pub fn takes_documents(init: &Value) -> bool {
     init.pointer("/agentCapabilities/promptCapabilities/embeddedContext").and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// Whether the agent can resume a session it had before (`agentCapabilities.loadSession`).
+pub fn loads_sessions(init: &Value) -> bool {
+    init.pointer("/agentCapabilities/loadSession").and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The `session/load` parameters: the session, and what `session/new` gives a new one (its folder,
+/// the MCP server, the settings in `_meta`).
+pub fn session_load_params(session: &str, cwd: &std::path::Path, bridge: Option<&McpBridge>, init: &Value, note: &str, claude: bool) -> Value {
+    let mut params = session_new_params(cwd, bridge, init, note, claude);
+    if let Some(object) = params.as_object_mut() {
+        object.insert("sessionId".into(), json!(session));
+    }
+    params
+}
+
 /// Whether the agent takes pictures in a message (`agentCapabilities.promptCapabilities.image`).
 pub fn takes_images(init: &Value) -> bool {
     init.pointer("/agentCapabilities/promptCapabilities/image").and_then(Value::as_bool).unwrap_or(false)
@@ -748,6 +763,10 @@ pub enum Incoming {
     /// Text the agent streams (`thought`: its reasoning, shown dimmed).
     Text {
         thought: bool,
+        text: String,
+    },
+    /// A message the person sent, as an agent replays a session it resumed (`user_message_chunk`).
+    UserText {
         text: String,
     },
     /// A new tool call, or news about one (`title`/`status` when they changed).
@@ -900,6 +919,10 @@ fn update(u: &Value, session: &str) -> Incoming {
     match u.get("sessionUpdate").and_then(Value::as_str) {
         Some(kind @ ("agent_message_chunk" | "agent_thought_chunk")) => match u.get("content").and_then(content_text) {
             Some(text) => Incoming::Text { thought: kind == "agent_thought_chunk", text },
+            None => Incoming::Ignored,
+        },
+        Some("user_message_chunk") => match u.get("content").and_then(content_text) {
+            Some(text) => Incoming::UserText { text },
             None => Incoming::Ignored,
         },
         Some("tool_call" | "tool_call_update") => match s("toolCallId") {
