@@ -200,6 +200,11 @@ pub trait ChatBackend {
     fn session_id(&self) -> Option<String> {
         None
     }
+    /// What the agent tells about itself when its session opened (`_meta` of the reply): for
+    /// an ACP agent, the `pi` object an adapter gives (its Pi session, its mesh alias and rooms).
+    fn agent_meta(&self) -> Option<Value> {
+        None
+    }
     /// Send a message (the panel only sends one after [`Event::Ready`] and while no turn runs).
     fn prompt(&mut self, parts: &[PromptPart]);
     /// Stop the message being answered; open permission questions count as cancelled.

@@ -31,15 +31,18 @@ macro_rules! assistant_preferences {
             agent_control: bool = false, PAGE_ASSISTANT;
             /// The control channel's port. The default one takes the next free port when it is taken.
             agent_control_port: u16 = 27878, PAGE_ASSISTANT;
-            /// The program the chat's microphone button runs for voice dictation (`pi-voice-stt`): it
-            /// records until a line arrives on its stdin, then prints the transcript as a JSON line
-            /// (docs/agent-chat.md). Empty hides the button. Found on PATH and in the usual command
-            /// folders.
-            agent_dictation_command: String = String::from("pi-voice-stt"), PAGE_ASSISTANT;
+            /// The program the chat's microphone button runs for voice dictation (`pi-voice-stt
+            /// dictate`): it records until a line arrives on its stdin, then prints the transcript as a
+            /// JSON line (docs/agent-chat.md). Empty hides the button. Found on PATH and in the usual
+            /// command folders.
+            agent_dictation_command: String = String::from("pi-voice-stt dictate"), PAGE_ASSISTANT;
             /// For each agent and design file, the agent's session the conversation last ran
             /// (`"<agent id>\n<design path>"` → session id): when the design reopens and the chat
             /// connects with no conversation shown, an ACP agent that can is asked to resume it.
             agent_sessions: std::collections::BTreeMap<String, String> = Default::default(), PAGE_ASSISTANT;
+            /// The conversations the chat can come back to ([`crate::agent_chat::Conversation`]),
+            /// the newest first: listed by the panel, resumed through the control channel.
+            agent_conversations: Vec<crate::agent_chat::Conversation> = Vec::new(), PAGE_ASSISTANT;
             /// Discovered agents removed by the user; refreshing discovery does not bring them back.
             agent_hidden_discovered: std::collections::BTreeSet<String> = Default::default(), PAGE_ASSISTANT;
             /// An agent's slow commands over the control channel (MCP) compute off the window thread,

@@ -253,6 +253,8 @@ impl Product {
             }
             Self::Assistant => vec![
                 ("new-chat", "ui.agent_chat_new", "new"),
+                ("conversations", "ui.agent_chat_conversations", "document_browser"),
+                ("info", "ui.agent_chat_info", "help"),
                 #[cfg(not(target_arch = "wasm32"))]
                 ("export-chat", "ui.agent_chat_export", "export"),
             ],
@@ -725,6 +727,8 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
             }
             Product::Assistant => match action.action.0.as_str() {
                 "new-chat" => crate::agent_chat::request_new_chat(app),
+                "conversations" => crate::agent_chat::request_conversations(app),
+                "info" => crate::agent_chat::request_info(app),
                 #[cfg(not(target_arch = "wasm32"))]
                 "export-chat" => crate::agent_chat::request_export(&mut app.agent_chat),
                 _ => {}

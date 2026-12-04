@@ -15,7 +15,7 @@
     "ui.agent_chat_dictation_no_start": "The dictation program did not start recording.",
     "ui.agent_chat_dictation_ended": "The dictation program ended without a transcript.",
     "ui.agent_chat_dictation": "Voice dictation",
-    "ui.agent_chat_dictation_hint": "The program the microphone runs, for example pi-voice-stt: it records until it is asked to stop, then prints what was said as one JSON line. Empty hides the microphone.",
+    "ui.agent_chat_dictation_hint": "The program the microphone runs, for example pi-voice-stt dictate: it records until it is asked to stop, then prints what was said as one JSON line. Empty hides the microphone.",
     "ui.agent_chat_resume_failed": "The previous conversation could not be restored ({error}); a new one started."
   },
   "fr": {

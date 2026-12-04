@@ -678,6 +678,8 @@ pub struct AgentChat {
     pub(crate) dictation: Option<dictation::Dictation>,
     /// The session the next connection resumes when the agent can ([`resumable_session`]).
     resume_next: Option<String>,
+    /// The panel lists the past conversations.
+    pub conversations_open: bool,
     turn: Option<Turn>,
     /// The design as the agent last saw it: at the end of its last turn that it answered or worked
     /// in. The next message tells it when the design is no longer that one (#10854).
@@ -2341,6 +2343,7 @@ pub fn send(app: &mut SolveApp, ctx: &egui::Context, text: String) {
         return;
     }
     let text = if text.trim().is_empty() { String::new() } else { text };
+    note_user_message(app, &text);
     // No room in the queue: the words (and their picks) stay in the box.
     if app.agent_chat.state() == State::Busy && app.agent_chat.pending.len() >= MAX_PENDING {
         if app.agent_chat.input.trim().is_empty() {
@@ -2503,6 +2506,130 @@ pub fn continue_task(app: &mut SolveApp) {
 /// history is untouched.
 /// The stored sessions of one agent and design file, kept for the next connection.
 const MAX_STORED_SESSIONS: usize = 256;
+/// Conversations remembered for the panel's list, the newest first.
+const MAX_CONVERSATIONS: usize = 300;
+/// The longest title (characters) of a conversation: its first message, cut short.
+const TITLE_CHARS: usize = 80;
+
+/// A conversation the person can come back to: an agent's session on a design file. Remembered
+/// when the connection opens; titled with the first message; listed by the panel and resumed
+/// through the control channel.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Conversation {
+    /// The agent's session id, what the agent resumes.
+    pub id: String,
+    /// The agent's id, as Preferences lists it.
+    pub agent: String,
+    /// The design file the conversation ran on; empty when it was never saved.
+    pub design: String,
+    /// The first message, cut short; empty until the first message.
+    pub title: String,
+    /// When it last had a message (seconds since the epoch).
+    pub when: u64,
+    /// How many messages the person sent.
+    pub turns: u32,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// The conversations worth listing: those with a message, the newest first.
+pub fn conversations(app: &SolveApp) -> Vec<&Conversation> {
+    let mut list: Vec<&Conversation> = app.preferences.agent_conversations.iter().filter(|c| !c.title.is_empty()).collect();
+    list.sort_by_key(|c| std::cmp::Reverse(c.when));
+    list
+}
+
+/// Show or hide the panel's list of past conversations.
+pub fn request_conversations(app: &mut SolveApp) {
+    app.agent_chat.conversations_open = !app.agent_chat.conversations_open;
+}
+
+/// What the chat knows about its agent: the agent, its session, its place on the lab's mesh, its
+/// model and its process — one line each, for the panel's info button and the control channel.
+pub fn agent_info(app: &SolveApp) -> Vec<String> {
+    let chat = &app.agent_chat;
+    let mut lines = Vec::new();
+    if chat.running_id.is_empty() {
+        lines.push(tr!("ui.agent_chat_info_none").to_string());
+        return lines;
+    }
+    let name = if chat.agent.is_empty() { chat.running_id.clone() } else { chat.agent.clone() };
+    lines.push(tr!("ui.agent_chat_info_agent", agent = &name).to_string());
+    let backend = chat.backend.as_ref();
+    if let Some(id) = backend.and_then(|b| b.session_id()) {
+        lines.push(tr!("ui.agent_chat_info_session", id = &id).to_string());
+    }
+    if let Some(meta) = backend.and_then(|b| b.agent_meta()) {
+        let alias = meta.pointer("/pi/meshAlias").and_then(Value::as_str).unwrap_or("");
+        let rooms: Vec<&str> =
+            meta.pointer("/pi/meshRooms").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        if !alias.is_empty() || !rooms.is_empty() {
+            lines.push(tr!("ui.agent_chat_info_mesh", alias = &format!("@{alias}"), rooms = &rooms.join(", ")).to_string());
+        }
+        if let Some(model) = meta.pointer("/pi/model").and_then(Value::as_str) {
+            let thinking = meta.pointer("/pi/thinking").and_then(Value::as_str).unwrap_or("");
+            lines.push(tr!("ui.agent_chat_info_model", model = &model, thinking = &thinking).to_string());
+        }
+    }
+    if let Some(pid) = backend.and_then(|b| b.pid()) {
+        lines.push(tr!("ui.agent_chat_info_pid", pid = &pid.to_string()).to_string());
+    }
+    lines
+}
+
+/// Say in the conversation what the agent is (its session, its mesh alias): the info button.
+pub fn request_info(app: &mut SolveApp) {
+    for line in agent_info(app) {
+        app.agent_chat.notice(line, false);
+    }
+}
+
+/// Remember the conversation of the connection that just opened (its session is known at Ready).
+fn remember_conversation(app: &mut SolveApp, session: &str) {
+    let agent = app.agent_chat.running_id.clone();
+    let design = app.session.path.clone().unwrap_or_default();
+    let list = &mut app.preferences.agent_conversations;
+    if list.iter().any(|c| c.id == session && c.agent == agent) {
+        return;
+    }
+    list.insert(0, Conversation { id: session.to_owned(), agent, design, title: String::new(), when: now_secs(), turns: 0 });
+    list.truncate(MAX_CONVERSATIONS);
+}
+
+/// The person sent a message: the conversation gets its title and its count.
+fn note_user_message(app: &mut SolveApp, text: &str) {
+    let Some(id) = app.agent_chat.backend.as_ref().and_then(|b| b.session_id()) else { return };
+    let agent = app.agent_chat.running_id.clone();
+    let now = now_secs();
+    if let Some(c) = app.preferences.agent_conversations.iter_mut().find(|c| c.id == id && c.agent == agent) {
+        if c.title.is_empty() {
+            c.title = text.lines().next().unwrap_or("").chars().take(TITLE_CHARS).collect();
+        }
+        c.turns = c.turns.saturating_add(1);
+        c.when = now;
+    }
+}
+
+/// Come back to a conversation: its transcript is shown again and the agent resumes its session
+/// at the connection that follows. A conversation of another design opens that design; its
+/// chat resumes when it connects.
+pub fn resume_conversation(app: &mut SolveApp, ctx: &egui::Context, id: &str) -> Result<(), String> {
+    let Some(c) = app.preferences.agent_conversations.iter().find(|c| c.id == id).cloned() else {
+        return Err(format!("no conversation {id}"));
+    };
+    let path = app.session.path.clone().unwrap_or_default();
+    app.preferences.agent_sessions.insert(session_key(&c.agent, &c.design), c.id.clone());
+    if c.design != path && !c.design.is_empty() {
+        return app.run("doc.open", json!({"path": c.design})).map(|_| ());
+    }
+    app.agent_chat.conversations_open = false;
+    disconnect(app);
+    clear_conversation(app);
+    connect(app, ctx);
+    Ok(())
+}
 
 /// Under which a session is stored: the agent and the design file it ran on.
 fn session_key(agent: &str, path: &str) -> String {
@@ -2545,6 +2672,12 @@ pub fn new_chat(app: &mut SolveApp) {
     if let Some(path) = app.session.path.as_deref() {
         app.preferences.agent_sessions.remove(&session_key(&app.agent_chat.running_id, path));
     }
+    app.agent_chat.conversations_open = false;
+    clear_conversation(app);
+}
+
+/// The conversation shown is forgotten by the panel; the backend opens a fresh session.
+fn clear_conversation(app: &mut SolveApp) {
     let running = app.agent_chat.state() == State::Busy;
     if running {
         cancel(app);
@@ -3744,6 +3877,9 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
         let refused = if matches!(e, Event::ModelRejected(_)) { app.agent_chat.model_revert.as_ref().map(|r| r.saved.clone()) } else { None };
         if ready {
             remember_session(app);
+            if let Some(session) = app.agent_chat.backend.as_ref().and_then(|b| b.session_id()) {
+                remember_conversation(app, &session);
+            }
         }
         match app.agent_chat.on_event(e) {
             Some(Outcome::TurnEnd) => {
@@ -4312,6 +4448,12 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
         }
         // Voice dictation of the box: `start` records, `stop` transcribes into the box, `send`
         // transcribes and sends the transcript as a message, `cancel` ends it with no transcript.
+        if let Some(id) = p.get("resume").and_then(Value::as_str) {
+            resume_conversation(app, ctx, id)?;
+        }
+        if p.get("info").and_then(Value::as_bool) == Some(true) {
+            request_info(app);
+        }
         if let Some(d) = p.get("dictate") {
             match d.as_str() {
                 Some("start") => dictation::start(app, ctx)?,
@@ -4424,6 +4566,9 @@ pub fn status(app: &SolveApp) -> Value {
         "state": c.state().id(),
         "agent": c.agent,
         "dictation": dictation,
+        "agentInfo": agent_info(app),
+        "agentMeta": app.agent_chat.backend.as_ref().and_then(|b| b.agent_meta()),
+        "conversations": conversations(app).iter().map(|c| json!({"id": c.id, "title": c.title, "design": c.design, "agent": c.agent, "when": c.when, "turns": c.turns})).collect::<Vec<_>>(),
         "images": c.images,
         "documents": c.documents,
         "authStatus": c.auth_status,

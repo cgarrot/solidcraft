@@ -77,6 +77,8 @@ pub struct AcpBackend {
     resume: Option<String>,
     /// The session being resumed: its replayed messages are the conversation's.
     loading: Option<String>,
+    /// The session's `_meta`, as the agent gave it when the session opened.
+    meta: Value,
     agent: String,
     images: bool,
     documents: bool,
@@ -122,6 +124,7 @@ impl AcpBackend {
             session: None,
             resume: ctx.resume,
             loading: None,
+            meta: Value::Null,
             agent: String::new(),
             images: false,
             documents: false,
@@ -200,6 +203,7 @@ impl AcpBackend {
                     (Pending::SessionNew, Ok(v)) | (Pending::SessionLoad, Ok(v)) => match v.get("sessionId").and_then(Value::as_str) {
                         Some(s) => {
                             self.loading = None;
+                            self.meta = v.get("_meta").cloned().unwrap_or(Value::Null);
                             // New chat has opened successfully: retire the old turn before Ready.
                             // Its late reply and cancellation deadline must not end the new turn.
                             if std::mem::take(&mut self.retired_turn) {
@@ -392,6 +396,10 @@ impl ChatBackend for AcpBackend {
 
     fn session_id(&self) -> Option<String> {
         self.session.clone()
+    }
+
+    fn agent_meta(&self) -> Option<Value> {
+        (!self.meta.is_null()).then(|| self.meta.clone())
     }
 
     fn prompt(&mut self, parts: &[PromptPart]) {

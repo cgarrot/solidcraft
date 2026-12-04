@@ -5753,6 +5753,82 @@ fn a_conversation_is_resumed_when_its_design_reopens() {
     assert!(app.preferences.agent_sessions.contains_key(&other), "the other agent's session stays");
 }
 
+/// A conversation is remembered when the connection opens, titled with its first message, listed
+/// by the panel (this design first) and by the control channel, and resumed: the mapping points at
+/// its session, the panel forgets what was shown, the list closes.
+#[test]
+fn a_conversation_is_remembered_listed_and_resumed() {
+    let mut h = crate::scenario::Harness::new();
+    h.call("ui.resize", json!({"width": 1600.0, "height": 1000.0}));
+    h.app.preferences.agents.push(agents::AgentConfig { id: "test-agent".into(), name: "Test agent".into(), ..Default::default() });
+    h.app.agent_chat.agent_id = Some("test-agent".into());
+    h.app.agent_chat.running_id = "test-agent".into();
+    h.app.session.path = Some("/home/sam/Plate.sc".into());
+    h.app.agent_chat.backend = Some(Box::new(SessionBackend("s1")));
+    super::remember_conversation(&mut h.app, "s1");
+    assert!(h.app.preferences.agent_conversations.iter().any(|c| c.id == "s1" && c.title.is_empty()), "remembered at Ready");
+    assert!(super::conversations(&h.app).is_empty(), "nothing to list before a message");
+    super::send(&mut h.app, &h.ctx, "Fais une plaque de 80 mm".into());
+    let listed = super::conversations(&h.app);
+    assert_eq!((listed.len(), listed[0].title.as_str(), listed[0].turns), (1, "Fais une plaque de 80 mm", 1));
+    // The next connection of the same session (the test's backend answers nothing, so the chat
+    // started another one): the conversation goes on.
+    h.app.agent_chat.set_state(State::Ready);
+    h.app.agent_chat.backend = Some(Box::new(SessionBackend("s1")));
+    super::send(&mut h.app, &h.ctx, "Et un trou".into());
+    assert_eq!(super::conversations(&h.app)[0].turns, 2, "the title stays, the count grows");
+    // Another design's conversation, older: listed after this design's.
+    h.app.preferences.agent_conversations.push(super::Conversation {
+        id: "s0".into(),
+        agent: "test-agent".into(),
+        design: "/home/sam/Chair.sc".into(),
+        title: "Une chaise".into(),
+        when: 1,
+        turns: 3,
+    });
+    let status = h.call("ui.agent_chat", json!({}));
+    let listed = status["result"]["conversations"].as_array().unwrap().clone();
+    assert_eq!((listed.len(), listed[0]["id"].as_str(), listed[0]["title"].as_str()), (2, Some("s1"), Some("Fais une plaque de 80 mm")));
+    assert!(listed[1]["design"].as_str().is_some_and(|d| d.ends_with("Chair.sc")));
+
+    // The panel's list: this design's first, the other design's name on its row.
+    h.call("ui.agent_chat", json!({"open": true}));
+    h.app.agent_chat.conversations_open = true;
+    h.frames(6);
+    let first = solidcraft_ui_registry::rect_of("agent_chat:conversation:0").expect("the first conversation is listed");
+    let second = solidcraft_ui_registry::rect_of("agent_chat:conversation:1").expect("then the other design's");
+    assert!(first.top() < second.top(), "this design's first: {first:?} {second:?}");
+    assert!(h.app.agent_chat.conversations_open);
+    h.step(&json!({"click": {"handle": "agent_chat:conversations:close"}})).unwrap();
+    h.frames(2);
+    assert!(!h.app.agent_chat.conversations_open, "closed");
+    assert!(solidcraft_ui_registry::rect_of("agent_chat:conversation:0").is_none(), "the list is gone");
+
+    // Resume: the mapping takes its session, the panel forgets what was shown, the list closes.
+    h.app.agent_chat.conversations_open = true;
+    h.app.agent_chat.items.push(Item::Agent { thought: false, text: "shown".into() });
+    h.app.preferences.agent_sessions.clear();
+    h.call("ui.agent_chat", json!({"resume": "s1"}));
+    assert_eq!(h.app.preferences.agent_sessions.get(&super::session_key("test-agent", "/home/sam/Plate.sc")).map(String::as_str), Some("s1"));
+    assert!(h.app.agent_chat.items.iter().all(|i| !matches!(i, Item::Agent { text, .. } if text == "shown")), "the shown conversation is gone");
+    assert!(!h.app.agent_chat.conversations_open, "the list closes on a pick");
+    let r = h.call("ui.agent_chat", json!({"resume": "nope"}));
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("no conversation")), "{r}");
+    // What the agent says about itself: its session (and, from an adapter that gives it, its mesh
+    // alias); the info button says it in the conversation.
+    h.app.agent_chat.running_id = "test-agent".into();
+    h.app.agent_chat.backend = Some(Box::new(SessionBackend("s1")));
+    let status = h.call("ui.agent_chat", json!({}));
+    let info = status["result"]["agentInfo"].as_array().unwrap().clone();
+    assert!(info.iter().any(|l| l.as_str().is_some_and(|l| l.ends_with("s1"))), "{info:?}");
+    h.call("ui.agent_chat", json!({"info": true}));
+    assert!(matches!(h.app.agent_chat.items.last(), Some(Item::Notice { text, error: false }) if text.contains("Session")));
+    h.app.agent_chat.backend = None;
+    h.app.agent_chat.running_id = String::new();
+    let status = h.call("ui.agent_chat", json!({}));
+    assert_eq!(status["result"]["agentInfo"][0], tr!("ui.agent_chat_info_none"));
+}
+
 /// A long message scrolls inside its box: the buttons under the box stay in the window (#2224).
 /// Measured against the panel's bottom once the agents on this machine have been looked for:
 /// what that finds (and the status it reports) arrives in its own time and may change what is

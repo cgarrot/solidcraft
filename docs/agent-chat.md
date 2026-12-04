@@ -176,6 +176,22 @@ it cannot find, starts a fresh one; the conversation then says so. A conversatio
 shown stays as it is (Stop keeps it): its next connection starts a fresh session. **New chat**
 forgets the remembered session, and the conversation that follows is remembered in its place.
 
+### Past conversations
+
+Every conversation is remembered (its agent, its design file, the agent's session, the first
+message as its title, when, how many messages). The header's **Conversations** button lists them,
+this design's first, then the other designs': a pick shows the conversation again and the agent
+resumes its session; a conversation of another design opens that design and resumes when its chat
+connects. The control channel lists them (`conversations` in the status) and resumes one with
+`ui.agent_chat {"resume": "<session id>"}`.
+
+### Agent info
+
+The header's **Agent info** button (and `ui.agent_chat {"info": true}`) says in the conversation
+what the agent is: its name, its session id, and — from an adapter that tells it (`_meta.pi` in
+its `session/new` or `session/load` reply) — its alias and rooms on the lab's Pi Mesh, its model
+and reasoning level; also its process. The same is in the status (`agentInfo`, `agentMeta`).
+
 ### Voice dictation
 
 The microphone beside the send button records what you say and puts the transcript in the message

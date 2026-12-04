@@ -50,6 +50,10 @@ pub enum PanelAction {
     /// End the dictation with no transcript.
     #[cfg(not(target_arch = "wasm32"))]
     DictationCancel,
+    /// Show the conversation again and let the agent resume it (by session id).
+    ResumeConversation(String),
+    /// Hide the list of conversations.
+    CloseConversations,
     /// New chat, confirmed.
     NewChat,
     /// Save a snapshot of the retained conversation.
@@ -212,6 +216,12 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, action: PanelAction) {
         }
         #[cfg(not(target_arch = "wasm32"))]
         PanelAction::DictationCancel => super::dictation::cancel(&mut app.agent_chat),
+        PanelAction::ResumeConversation(id) => {
+            if let Err(e) = super::resume_conversation(app, ctx, &id) {
+                app.agent_chat.notice(e, true);
+            }
+        }
+        PanelAction::CloseConversations => app.agent_chat.conversations_open = false,
         PanelAction::SwitchTab(index) => crate::documents::switch(app, index),
     }
 }
@@ -295,6 +305,10 @@ pub struct PanelView {
     /// A voice dictation program is installed: the composer shows its microphone.
     #[cfg(not(target_arch = "wasm32"))]
     pub dictation: bool,
+    /// The conversations the person can come back to (titled ones, the newest first).
+    pub conversations: Vec<super::Conversation>,
+    /// The open design's file; empty when it was never saved.
+    pub design_path: String,
 }
 
 impl PanelView {
@@ -331,6 +345,8 @@ impl PanelView {
             busy_other_tab: super::busy_other_tab(app),
             #[cfg(not(target_arch = "wasm32"))]
             dictation: super::dictation::available(&app.preferences.agent_dictation_command),
+            conversations: super::conversations(app).into_iter().take(60).cloned().collect(),
+            design_path: app.session.path.clone().unwrap_or_default(),
         }
     }
 }
@@ -1194,6 +1210,10 @@ fn content(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, flow: Flow
 fn desktop_body(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, flow: Flow, prefs: &AgentPanelPrefs) {
     let top = ui.cursor().top();
     let shared = view.shared;
+    if chat.conversations_open {
+        conversations_list(chat, view, ui, top);
+        return;
+    }
 
     let state = chat.state();
     let bounds = ui.available_rect_before_wrap();
@@ -3541,6 +3561,72 @@ fn dictation_button(chat: &mut AgentChat, ui: &mut egui::Ui, input_enabled: bool
     }
 }
 
+/// The past conversations, this design's first, then the others': a title, when, how many
+/// messages; a pick shows it again and the agent resumes it. Drawn in place of the panel.
+#[cfg(not(target_arch = "wasm32"))]
+fn conversations_list(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, top: f32) {
+    let t = Tokens::get();
+    let mut pick: Option<String> = None;
+    let mut close = false;
+    let scroll = egui::ScrollArea::vertical().id_salt("conversations").auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui_kit::text(ui, tr!("ui.agent_chat_conversations"), ui_kit::Text::Heading("title"));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let response = ui_kit::button(ui, tr!("ui.agent_chat_close"), ui_kit::Button::Small);
+                solidcraft_ui_registry::publish_handle("agent_chat:conversations:close", response.rect.center());
+                close |= response.clicked();
+            });
+        });
+        ui_kit::text(ui, tr!("ui.agent_chat_conversations_tip"), ui_kit::Text::Hint("tip"));
+        let now = crate::now_ms();
+        let mut n = 0;
+        for (heading, mine) in [(tr!("ui.agent_chat_conversations_this") as &str, true), (tr!("ui.agent_chat_conversations_other") as &str, false)] {
+            let rows: Vec<&super::Conversation> = view.conversations.iter().filter(|c| (c.design == view.design_path) == mine).collect();
+            if rows.is_empty() {
+                continue;
+            }
+            ui_kit::text(ui, heading, ui_kit::Text::Heading("section"));
+            for c in rows {
+                let stamp = times::Stamp { at: c.when as f64 * 1000.0, took: None };
+                let when = times::ago(&stamp, now).or_else(|| times::exact(&stamp)).unwrap_or_default();
+                let mut line = tr!("ui.agent_chat_conversations_turns", n = &c.turns.to_string()).to_string();
+                if !mine {
+                    let name = std::path::Path::new(&c.design).file_name().and_then(|s| s.to_str()).unwrap_or(&c.design).to_owned();
+                    line = format!("{name} · {line}");
+                }
+                let row = ui.horizontal(|ui| {
+                    let response =
+                        ui_kit::button(ui, &c.title, ui_kit::Button::Small).backing_on_hover_text(times::exact(&stamp).unwrap_or_default());
+                    if response.clicked() {
+                        pick = Some(c.id.clone());
+                    }
+                    response
+                });
+                let row = row.inner;
+                solidcraft_ui_registry::publish_rect(&format!("agent_chat:conversation:{n}"), row.rect);
+                solidcraft_ui_registry::publish_handle(&format!("agent_chat:conversation:{n}"), row.rect.center());
+                n += 1;
+                ui.add_space(-t.space_4);
+                ui.horizontal(|ui| {
+                    ui.add_space(t.space_6);
+                    ui_kit::text(ui, &format!("{when} · {line}"), ui_kit::Text::Hint("when"));
+                });
+            }
+        }
+        if n == 0 {
+            ui_kit::text(ui, tr!("ui.agent_chat_conversations_none"), ui_kit::Text::Note("none"));
+        }
+    });
+    let _ = top;
+    crate::panel_runtime::report_content_extent(ui, top, scroll.content_size.y, false);
+    if close {
+        chat.actions.push(PanelAction::CloseConversations);
+    }
+    if let Some(id) = pick {
+        chat.actions.push(PanelAction::ResumeConversation(id));
+    }
+}
+
 /// A tool call as its card shows it.
 #[cfg(not(target_arch = "wasm32"))]
 struct ToolCall<'a> {
@@ -3966,6 +4052,8 @@ mod tests {
             mixed_picker: false,
             busy_other_tab: None,
             dictation: false,
+            conversations: Vec::new(),
+            design_path: String::new(),
         }
     }
 
