@@ -67,15 +67,15 @@ pub fn config_options(v: &Value) -> ConfigParse {
         }
         let mut choices = Vec::new();
         let mut values = std::collections::HashSet::new();
-        'items: for item in raw.iter().take(128) {
-            if choices.len() >= 128 {
+        'items: for item in raw.iter().take(MAX_CHOICES) {
+            if choices.len() >= MAX_CHOICES {
                 break;
             }
             let group =
                 item.get("name").and_then(Value::as_str).or_else(|| item.get("group").and_then(Value::as_str)).map(|s| s.chars().take(256).collect());
             if let Some(cs) = item.get("options").and_then(Value::as_array) {
-                for c in cs.iter().take(128) {
-                    if choices.len() >= 128 {
+                for c in cs.iter().take(MAX_CHOICES) {
+                    if choices.len() >= MAX_CHOICES {
                         break 'items;
                     }
                     let Some(value) = c.get("value").and_then(Value::as_str).filter(|s| !s.is_empty() && s.len() <= 256) else {
@@ -843,6 +843,9 @@ pub enum Incoming {
     Ignored,
 }
 
+/// The most options a configuration select lists (a picker with every model of every provider:
+/// one lab's adapters list several hundred).
+const MAX_CHOICES: usize = 1024;
 /// The longest text kept from one tool call's output.
 const MAX_OUTPUT: usize = 2000;
 
@@ -1459,14 +1462,14 @@ mod tests {
 
     #[test]
     fn config_snapshots_bound_choices_and_preserve_unknown_categories() {
-        let choices: Vec<_> = (0..300).map(|n| json!({"value":n.to_string(),"name":"Choice"})).collect();
+        let choices: Vec<_> = (0..1200).map(|n| json!({"value":n.to_string(),"name":"Choice"})).collect();
         let option = json!({"id":"custom","name":"Custom","type":"select","currentValue":"0","options":[
             {"group":"internal-id","name":"Readable group","options":choices},
             {"value":"extra","name":"Extra"}
         ]});
         let ConfigParse::Snapshot(options) = config_options(&json!({"configOptions":[option.clone(),option]})) else { panic!() };
         assert_eq!(options.len(), 1, "duplicate IDs do not produce duplicate controls");
-        assert_eq!(options[0].options.len(), 128, "the choice cap spans groups and flat entries");
+        assert_eq!(options[0].options.len(), MAX_CHOICES, "the choice cap spans groups and flat entries");
         assert_eq!(options[0].options[0].group.as_deref(), Some("Readable group"));
         assert_eq!(options[0].category, "", "categories are optional metadata");
         assert_eq!(config_options(&json!({})), ConfigParse::Absent);
