@@ -63,6 +63,12 @@ pub(super) fn markdown_snapshot(items: &[Item], include_tools: bool) -> String {
                 }
             }
             Item::Agent { thought: false, text } => push_message(&mut output, "Assistant", text),
+            // Someone else's message, as it came to the agent while no message of the user's was
+            // in progress: named by who sent it.
+            Item::Peer { from, text } => {
+                let who: String = from.lines().next().unwrap_or("").chars().take(80).collect();
+                push_message(&mut output, &format!("Message from {who}"), text);
+            }
             Item::Tool { id, title, kind, status, input, output: result } if include_tools => {
                 output.push_str("## Tool call: ");
                 push_literal(&mut output, if title.is_empty() { "Untitled" } else { title });

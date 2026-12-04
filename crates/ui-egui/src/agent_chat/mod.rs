@@ -301,6 +301,12 @@ pub enum Item {
         thought: bool,
         text: String,
     },
+    /// A message from someone else that set the agent to work while the person's own message is
+    /// not in progress (another agent, a chat bridge): `from` its name.
+    Peer {
+        from: String,
+        text: String,
+    },
     Tool {
         id: String,
         title: String,
@@ -1031,6 +1037,15 @@ impl AgentChat {
         let text = tr!("ui.agent_chat_model_rejected", model = model, error = error);
         self.notice(text.chars().take(MODELS_NOTE_CAP).collect::<String>(), true);
     }
+    /// A message is in progress: the chat works until the agent answers it or the person stops it.
+    fn message_begun(&mut self) {
+        self.unfinished = None;
+        self.state = Some(State::Busy);
+        self.stopped = false;
+        self.steering = false;
+        self.ended = None;
+    }
+
     fn notice(&mut self, text: impl Into<String>, error: bool) {
         self.push(Item::Notice { text: text.into(), error });
     }
@@ -1167,6 +1182,15 @@ impl AgentChat {
                     last.push_str(&text);
                 } else {
                     self.push(Item::Agent { thought, text });
+                }
+            }
+            Event::Peer { from, text } => {
+                // A message from someone else that set the agent to work: shown as it came, and the
+                // start of a message of its own when none of the person's is in progress.
+                let begins = self.turn.is_none();
+                self.push(Item::Peer { from, text: text.clone() });
+                if begins {
+                    return Some(Outcome::StartIncoming { text });
                 }
             }
             Event::Tool { id, title, kind, status, input, output } => {
@@ -1368,6 +1392,9 @@ impl AgentChat {
 enum Outcome {
     /// A message was answered (or the agent stopped): the turn's bookkeeping ends.
     TurnEnd,
+    /// A message from someone else set the agent to work while no message of the person's is in
+    /// progress: a message of its own begins ([`start_incoming_turn`]).
+    StartIncoming { text: String },
     /// The agent asks before running something of its own: answered by the mode, or asked.
     Permission(Question),
     /// One of Claude Code's read or write tools ran without asking ([`Event::Unasked`]): the
@@ -2845,8 +2872,18 @@ fn start_turn_with_on(
     let first_line = text.lines().find(|l| !l.trim().is_empty()).or_else(|| files.first().map(|f| f.name.as_str())).unwrap_or("");
     let label: String = first_line.chars().take(48).collect();
     chat.turn_warning = None;
+    chat.turn = Some(fresh_turn(chat, session, target_tab, label, requests_edit(&text)));
+    chat.message_begun();
+    chat.last = Some((text, image, at, files));
+    if let Some(b) = chat.backend.as_mut() {
+        b.prompt(&parts);
+    }
+}
+
+/// The bookkeeping of a message as it begins; `label` names its undo step.
+fn fresh_turn(chat: &AgentChat, session: &solidcraft_engine::Session, target_tab: Option<u64>, label: String, edit_requested: bool) -> Turn {
     let now = crate::now_ms();
-    chat.turn = Some(Turn {
+    Turn {
         active: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         target_tab,
         start: Revision::of(&session.doc),
@@ -2860,20 +2897,29 @@ fn start_turn_with_on(
         tools_available: chat.tools_available.unwrap_or(chat.tools_port.is_some()),
         tool_called: false,
         replied: false,
-        edit_requested: requests_edit(&text),
+        edit_requested,
         began: now,
         heard: now,
         current_stage: None,
-    });
-    chat.last = Some((text, image, at, files));
-    chat.unfinished = None;
-    chat.state = Some(State::Busy);
-    chat.stopped = false;
-    chat.steering = false;
-    chat.ended = None;
-    if let Some(b) = chat.backend.as_mut() {
-        b.prompt(&parts);
     }
+}
+
+/// A message from someone else that set the agent to work (another agent, a chat bridge): a
+/// message of its own while none of the person's is in progress, with the same limit on changes,
+/// undo step and approvals. Nothing is sent to the agent: it is at work already.
+fn start_incoming_turn(app: &mut SolveApp, text: &str) {
+    let target_tab = Some(app.docs.active_tab());
+    start_incoming_turn_on(&mut app.agent_chat, &app.session, target_tab, text);
+}
+
+fn start_incoming_turn_on(chat: &mut AgentChat, session: &solidcraft_engine::Session, target_tab: Option<u64>, text: &str) {
+    if chat.turn.is_some() {
+        return;
+    }
+    let label: String = text.lines().find(|l| !l.trim().is_empty()).map(|l| l.chars().take(48).collect()).unwrap_or_default();
+    chat.turn_warning = None;
+    chat.turn = Some(fresh_turn(chat, session, target_tab, label, false));
+    chat.message_begun();
 }
 
 /// Add a file to the next message. A picture or text file is read and kept (see [`attach`]); a CAD
@@ -3691,6 +3737,7 @@ fn poll_background_events(
                 end_turn_on(chat, session);
                 after_turn_background(chat, session, cam, preferences, entries, viewport_dark, show_grid);
             }
+            Some(Outcome::StartIncoming { text }) => start_incoming_turn_on(chat, session, chat.target_tab(), &text),
             Some(Outcome::Permission(Question { key, .. })) if chat.turn.is_none() => {
                 if let Some(b) = chat.backend.as_mut() {
                     b.answer_permission(key, None);
@@ -3887,6 +3934,7 @@ pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
                 end_turn(app);
                 after_turn(app, ctx, ended_on_other_tab);
             }
+            Some(Outcome::StartIncoming { text }) => start_incoming_turn(app, &text),
             Some(Outcome::Permission(Question { key, .. })) if app.agent_chat.turn.is_none() => {
                 if let Some(b) = app.agent_chat.backend.as_mut() {
                     b.answer_permission(key, None);
@@ -4517,6 +4565,7 @@ pub fn status(app: &SolveApp) -> Value {
         .map(|i| match i {
             Item::User { text, image, pictures, context, files } => json!({"user": text, "image": image, "pictures": pictures.len(), "files": files, "context": context.items.iter().map(|i| json!({"label": i.label, "detail": i.detail})).collect::<Vec<_>>(), "context_omitted": context.omitted}),
             Item::Agent { thought, text } => json!({"agent": text, "thought": thought}),
+            Item::Peer { from, text } => json!({"peer": from, "text": text}),
             Item::Tool { id, title, kind, status, input, output } => {
                 json!({"tool": id, "title": title, "kind": kind, "status": status.map(|s| format!("{s:?}")), "input": input, "output": output})
             }

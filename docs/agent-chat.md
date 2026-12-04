@@ -192,6 +192,18 @@ what the agent is: its name, its session id, and — from an adapter that tells 
 its `session/new` or `session/load` reply) — its alias and rooms on the lab's Pi Mesh, its model
 and reasoning level; also its process. The same is in the status (`agentInfo`, `agentMeta`).
 
+### A message from another agent
+
+An agent that works with other agents (a bridge to a chat, a coordinating agent on a mesh) can
+be set to work by a message that is not the person's. An adapter reports it as a `session/update`
+of kind `peer_message` (`peer: {id, name}`, `content`) and, when that work ends, `turn_ended`
+(`stopReason`). While none of the person's messages is in progress, each such message is a message
+of its own in the conversation, named by who sent it: the chat works on it (its tool calls pass the
+chat's gate, under the same limit on changes), it can be stopped, and its changes undo as one step
+labelled with it. A message that comes during one of the person's messages is shown where it
+arrives and changes nothing of that message. On a replay (`session/load`) the same updates bring
+the conversation back as it happened.
+
 ### Voice dictation
 
 The microphone beside the send button records what you say and puts the transcript in the message

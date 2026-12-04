@@ -769,6 +769,20 @@ pub enum Incoming {
     UserText {
         text: String,
     },
+    /// A message from someone else that set the agent to work while the person's own message is
+    /// not in progress (`peer_message`: another agent, a chat bridge): `from` its name. It starts
+    /// a message of its own, as the person's do, so its tool calls pass the chat's gate.
+    Peer {
+        session: String,
+        from: String,
+        text: String,
+    },
+    /// The agent finished a message it started on its own (`turn_ended`): the message the
+    /// `Peer` update began is answered.
+    TurnEnded {
+        session: String,
+        reason: String,
+    },
     /// A new tool call, or news about one (`title`/`status` when they changed).
     Tool {
         id: String,
@@ -843,6 +857,11 @@ fn content_text(c: &Value) -> Option<String> {
         Some("terminal") => Some("[terminal]".into()),
         _ => None,
     }
+}
+
+/// Who a `peer_message` update is from: the name it goes by, else its id.
+fn peer_name(peer: &Value) -> Option<String> {
+    peer.get("name").and_then(Value::as_str).filter(|n| !n.trim().is_empty()).or_else(|| peer.get("id").and_then(Value::as_str)).map(str::to_string)
 }
 
 fn tool_output(u: &Value) -> Option<String> {
@@ -925,6 +944,11 @@ fn update(u: &Value, session: &str) -> Incoming {
             Some(text) => Incoming::UserText { text },
             None => Incoming::Ignored,
         },
+        Some("peer_message") => match (u.get("peer").and_then(peer_name), u.get("content").and_then(content_text)) {
+            (Some(from), Some(text)) if !session.is_empty() => Incoming::Peer { session: session.into(), from, text },
+            _ => Incoming::Ignored,
+        },
+        Some("turn_ended") if !session.is_empty() => Incoming::TurnEnded { session: session.into(), reason: s("stopReason").unwrap_or_default() },
         Some("tool_call" | "tool_call_update") => match s("toolCallId") {
             Some(id) => Incoming::Tool {
                 id,
@@ -1361,6 +1385,22 @@ mod tests {
         assert_eq!(permission_reply(rpc, None)["result"]["outcome"]["outcome"], "cancelled");
         let fs = r#"{"jsonrpc":"2.0","id":8,"method":"fs/read_text_file","params":{}}"#;
         assert!(matches!(parse(fs), Some(Incoming::Unsupported { .. })));
+        let peer = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"peer_message","peer":{"id":"agent-250247","name":"@agent-250247","room":"default"},"content":{"type":"text","text":"Can V1.5: le filet coince."}}}}"#;
+        assert_eq!(
+            parse(peer),
+            Some(Incoming::Peer { session: "s".into(), from: "@agent-250247".into(), text: "Can V1.5: le filet coince.".into() })
+        );
+        let nameless = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"peer_message","peer":{"id":"watch"},"content":{"type":"text","text":"Still there?"}}}}"#;
+        assert_eq!(parse(nameless), Some(Incoming::Peer { session: "s".into(), from: "watch".into(), text: "Still there?".into() }));
+        let ended = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"turn_ended","stopReason":"cancelled"}}}"#;
+        assert_eq!(parse(ended), Some(Incoming::TurnEnded { session: "s".into(), reason: "cancelled".into() }));
+        assert!(
+            matches!(
+                parse(r#"{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"turn_ended"}}}"#),
+                Some(Incoming::Ignored)
+            ),
+            "no session, no turn to end"
+        );
         let err = r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32000,"message":"Authentication required"}}"#;
         assert_eq!(parse(err), Some(Incoming::Reply { id: 3, result: Err((AUTH_REQUIRED, "Authentication required".into())) }));
         assert_eq!(parse("not json"), None);

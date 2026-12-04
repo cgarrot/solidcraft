@@ -225,6 +225,7 @@ fn item_json(index: u64, item: &Item) -> Value {
     match item {
         Item::User { text, files, .. } => json!({"index": index, "kind": "user", "text": clip(text, MAX_TEXT), "files": files}),
         Item::Agent { thought, text } => json!({"index": index, "kind": "agent", "thought": thought, "text": clip(text, MAX_TEXT)}),
+        Item::Peer { from, text } => json!({"index": index, "kind": "peer", "from": clip(from, 120), "text": clip(text, MAX_TEXT)}),
         Item::Tool { id, title, kind, status, input, output } => json!({
             "index": index,
             "kind": "tool",

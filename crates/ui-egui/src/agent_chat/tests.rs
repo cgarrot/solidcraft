@@ -799,6 +799,63 @@ fn identical_gate_refusals_fold_within_one_turn() {
     assert_eq!(refusals(&app).len(), 2, "a new turn gets its own refusal row");
 }
 
+/// A message from another agent that sets the chat's agent to work is a message of its own: it
+/// shows in the conversation, its tool calls pass the gate, and it ends with one undo step.
+#[test]
+fn a_peer_message_is_a_message_of_its_own() {
+    let (mut app, script, ctx) = app_with_script();
+    let (tx, rx) = channel();
+    app.agent_chat.tools_rx = Some(rx);
+    let wait = std::time::Duration::from_secs(30);
+
+    script.report(Event::Peer { from: "@agent-250247".into(), text: "Can V1.5 : reprends le guidage du filet.".into() });
+    poll(&mut app, &ctx);
+    assert!(
+        app.agent_chat.items.iter().any(|i| matches!(i, Item::Peer { from, text } if from == "@agent-250247" && text.starts_with("Can V1.5"))),
+        "{:?}",
+        app.agent_chat.items
+    );
+    assert_eq!(app.agent_chat.state(), State::Busy, "the chat works on that message");
+    assert!(app.agent_chat.last.is_none(), "it is not the person's message to send again");
+
+    let made = ask(&tx, "engine.execute", boxed(0.0));
+    frame(&mut app);
+    let r = made.recv_timeout(wait).unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(app.agent_chat.turn.as_ref().unwrap().changes, 1, "counted for that message");
+
+    // Another message while it works joins the same message: no second turn.
+    script.report(Event::Peer { from: "@agent-250247".into(), text: "Et la butée annulaire.".into() });
+    poll(&mut app, &ctx);
+    assert_eq!(app.agent_chat.items.iter().filter(|i| matches!(i, Item::Peer { .. })).count(), 2);
+
+    ended(&script, "");
+    poll(&mut app, &ctx);
+    assert!(app.agent_chat.turn.is_none() && app.agent_chat.state() == State::Ready);
+    assert_eq!(app.agent_chat.items.iter().filter(|i| matches!(i, Item::Changes { steps, .. } if *steps > 0)).count(), 1, "one undo step");
+    let late = ask(&tx, "engine.execute", boxed(40.0));
+    frame(&mut app);
+    assert!(late.recv_timeout(wait).unwrap()["error"].as_str().is_some_and(|e| e.contains("no message in progress")));
+}
+
+/// A message from another agent that comes while the person's own message is in progress is shown
+/// where it arrived, and changes nothing of that message.
+#[test]
+fn a_peer_message_during_the_persons_message_joins_it() {
+    let (mut app, script, ctx) = app_with_script();
+    app.agent_chat.open = true;
+    send(&mut app, &ctx, "two boxes".into());
+    let began = app.agent_chat.turn.as_ref().map(|t| t.began);
+    let items = app.agent_chat.items.len();
+    script.report(Event::Peer { from: "@agent-250247".into(), text: "The photo measured 330 mm.".into() });
+    poll(&mut app, &ctx);
+    assert!(matches!(app.agent_chat.items.get(items), Some(Item::Peer { from, .. }) if from == "@agent-250247"), "{:?}", app.agent_chat.items);
+    assert_eq!(app.agent_chat.turn.as_ref().map(|t| t.began), began, "the same message goes on");
+    ended(&script, "");
+    poll(&mut app, &ctx);
+    assert!(app.agent_chat.turn.is_none());
+}
+
 #[test]
 fn merging_finds_the_turns_start_when_the_history_was_trimmed() {
     // Distinct designs: what counts is which `Arc` a snapshot holds.

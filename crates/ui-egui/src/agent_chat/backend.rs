@@ -163,6 +163,13 @@ pub enum Event {
     },
     /// Token and context-window usage reported by the backend.
     Usage(Usage),
+    /// A message from someone else that set the agent to work (another agent, a bridge to a
+    /// chat): `from` its name, `text` what it says. It comes while no message of the person's is
+    /// in progress, and starts a message of its own.
+    Peer {
+        from: String,
+        text: String,
+    },
     /// The message is answered (`reason`: why it stopped, empty for a normal end).
     TurnEnded {
         reason: String,

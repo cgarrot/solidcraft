@@ -2592,6 +2592,14 @@ fn conversation(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, room:
                     }
                 }
             }
+            // Someone else's message, as it came to the agent: who it is from, then what it says.
+            Item::Peer { from, text } => {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr!("ui.agent_chat_peer_from", name = from)).color(t.accent).size(t.font_small));
+                    time_label(ui, n, &stamp, now);
+                });
+                ui_kit::assistant_prose(ui, |ui| super::markdown_view::show(ui, n, text, all_selected));
+            }
             Item::Tool { .. } => {
                 if n > 0 && matches!(chat.items.get(n - 1), Some(Item::Tool { .. })) {
                     continue;

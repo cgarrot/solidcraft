@@ -289,6 +289,20 @@ impl AcpBackend {
                     out.push(Event::User { text });
                 }
             }
+            // A message that set the agent to work on its own: only its own session's, and only
+            // while the person's message is not in progress (that one already has its turn).
+            Incoming::Peer { session, from, text } if self.session.as_deref() == Some(session.as_str()) => {
+                out.push(Event::Peer { from, text });
+            }
+            Incoming::Peer { .. } => {}
+            // The end of a message the agent started on its own. One the person sent ends with the
+            // reply to its prompt, never with this.
+            Incoming::TurnEnded { session, reason }
+                if self.session.as_deref() == Some(session.as_str()) && !self.pending.values().any(|p| *p == Pending::Prompt) =>
+            {
+                out.push(Event::TurnEnded { reason: if reason == "end_turn" { String::new() } else { reason } });
+            }
+            Incoming::TurnEnded { .. } => {}
             Incoming::Text { thought, text } => out.push(Event::Text { thought, text }),
             Incoming::Tool { id, title, kind, status, input, output, claude_tool } => {
                 let unasked = self.calls.update(&id, claude_tool.as_deref(), status);
@@ -769,6 +783,44 @@ done
         backend.prompt(&[PromptPart::Text("add a hole".into())]);
         backend.handle(plan("s1", "Drill hole", "in_progress"), &mut events);
         assert!(matches!(events.as_slice(), [Event::Plan(active)] if active.as_slice() == [("Drill hole".to_owned(), "in_progress".to_owned())]));
+        backend.shutdown(true);
+    }
+
+    /// A message that set the agent to work on its own shows as it arrives, for its session only;
+    /// the end of that message is taken only while no message of the person's is in progress.
+    #[test]
+    fn a_peer_message_and_its_end_belong_to_their_own_turn() {
+        let mut backend = ready_backend().unwrap();
+        let mut events = Vec::new();
+        let update = |session: &str, update: Value| {
+            let message = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": update}});
+            acp::parse(&message.to_string()).unwrap()
+        };
+        let peer = |session: &str| {
+            update(
+                session,
+                json!({"sessionUpdate": "peer_message", "peer": {"id": "agent-250247", "name": "@agent-250247"}, "content": {"type": "text", "text": "Can V1.5: the thread jams."}}),
+            )
+        };
+        let ended = |session: &str| update(session, json!({"sessionUpdate": "turn_ended", "stopReason": "end_turn"}));
+
+        backend.handle(peer("old-session"), &mut events);
+        assert!(events.is_empty(), "another session's message is not shown");
+        backend.handle(peer("s1"), &mut events);
+        assert!(matches!(events.as_slice(), [Event::Peer { from, text }] if from == "@agent-250247" && text.contains("thread")), "{events:?}");
+        events.clear();
+        backend.handle(ended("s1"), &mut events);
+        assert!(matches!(events.as_slice(), [Event::TurnEnded { reason }] if reason.is_empty()), "{events:?}");
+
+        events.clear();
+        backend.prompt(&[PromptPart::Text("go on".into())]);
+        let prompt = backend.next_id;
+        backend.handle(peer("s1"), &mut events);
+        backend.handle(ended("s1"), &mut events);
+        assert!(matches!(events.as_slice(), [Event::Peer { .. }]), "a message of the person's is in progress: its reply ends the turn, not this");
+        events.clear();
+        backend.handle(Incoming::Reply { id: prompt, result: Ok(json!({"stopReason":"end_turn"})) }, &mut events);
+        assert!(matches!(events.as_slice(), [Event::TurnEnded { .. }]), "{events:?}");
         backend.shutdown(true);
     }
 

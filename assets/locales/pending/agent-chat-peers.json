@@ -1,0 +1,29 @@
+{
+  "en": {
+    "ui.agent_chat_peer_from": "From {name}"
+  },
+  "fr": {
+    "ui.agent_chat_peer_from": "De {name}"
+  },
+  "de": {
+    "ui.agent_chat_peer_from": "Von {name}"
+  },
+  "ar": {
+    "ui.agent_chat_peer_from": "من {name}"
+  },
+  "he": {
+    "ui.agent_chat_peer_from": "מאת {name}"
+  },
+  "ja": {
+    "ui.agent_chat_peer_from": "{name} から"
+  },
+  "ko": {
+    "ui.agent_chat_peer_from": "{name} 보냄"
+  },
+  "vi": {
+    "ui.agent_chat_peer_from": "Từ {name}"
+  },
+  "zh": {
+    "ui.agent_chat_peer_from": "来自 {name}"
+  }
+}
