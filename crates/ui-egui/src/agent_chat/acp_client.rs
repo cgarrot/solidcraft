@@ -238,6 +238,11 @@ impl AcpBackend {
                     (Pending::Authenticate, Ok(_)) => self.new_session(),
                     (Pending::SetMode | Pending::SetModel, Ok(_)) => {}
                     (Pending::SetConfig, Ok(v)) => {
+                        // An adapter that tells what its agent is now (its model, its reasoning, its
+                        // name on the mesh) updates what Agent info says.
+                        if let Some(meta) = v.get("_meta").filter(|m| !m.is_null()) {
+                            self.meta = meta.clone();
+                        }
                         if let Some((request_id, config_id)) = self.config_pending.take()
                             && request_id == id
                         {
@@ -996,6 +1001,28 @@ done
         backend.handle(Incoming::Reply { id: new_request, result: Ok(snapshot("s2", "smart")) }, &mut events);
         assert!(backend.config_pending.is_none());
         assert!(matches!(events.as_slice(), [Event::ConfigOptionFinished { result: Ok(options), .. }] if options[0].current_value == "smart"));
+        backend.shutdown(true);
+    }
+
+    /// Agent info says the agent's model and reasoning as its adapter told them at session start;
+    /// a setting the person changes, whose reply tells them again, renews what it says.
+    #[test]
+    fn a_setting_change_that_tells_the_agents_state_renews_it() {
+        let mut backend = ready_backend().unwrap();
+        assert!(backend.agent_meta().is_none());
+        let mut events = Vec::new();
+        backend.set_config_option("model", "zai/glm-5.3");
+        let request = backend.config_pending.as_ref().map(|p| p.0).unwrap();
+        let told = json!({"configOptions": [], "_meta": {"pi": {"model": "zai/glm-5.3", "thinking": "low"}}});
+        backend.handle(Incoming::Reply { id: request, result: Ok(told) }, &mut events);
+        let meta = backend.agent_meta().unwrap();
+        assert_eq!(meta.pointer("/pi/model").and_then(Value::as_str), Some("zai/glm-5.3"));
+        assert_eq!(meta.pointer("/pi/thinking").and_then(Value::as_str), Some("low"));
+        backend.set_config_option("thinkingLevel", "high");
+        let request = backend.config_pending.as_ref().map(|p| p.0).unwrap();
+        // A reply that says nothing of the agent keeps what was known of it.
+        backend.handle(Incoming::Reply { id: request, result: Ok(json!({"configOptions": []})) }, &mut events);
+        assert_eq!(backend.agent_meta().unwrap().pointer("/pi/model").and_then(Value::as_str), Some("zai/glm-5.3"));
         backend.shutdown(true);
     }
 
