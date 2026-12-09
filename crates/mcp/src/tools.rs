@@ -688,6 +688,26 @@ pub fn tool_definitions_with(opts: Options) -> Vec<Value> {
             ),
             Effect::Edits,
         ),
+        tool(
+            "variant_views",
+            "Variants side by side",
+            "The configuration table's rows (the ones named, else all of them), each switched to and captured from the same camera and at the \
+             same scale, side by side in one picture, left to right in the order given; the design returns to the row it was on. With \
+             `measure`, each row's total volume and body count. A way to compare A and B before choosing one: `config.activate {row}` then \
+             keeps the one the person picks. Needs the desktop app for the pictures; rows come from `config.row`.",
+            object(
+                json!({
+                    "rows": {"type": "array", "items": {"type": "string"}, "description": "The rows to show, by name or id (default: every row of the table, in its order)"},
+                    "view": string("A standard view (iso, front, top...) or a saved view's name: the camera every row is captured from"),
+                    "camera": {"type": "object", "description": "The camera instead of a view: {target: [x, y, z], yaw, pitch, distance, fov?}, as view.apply takes it"},
+                    "width": {"type": "integer", "description": "Each picture's width in pixels (default 960)"},
+                    "height": {"type": "integer", "description": "Each picture's height in pixels (default 600)"},
+                    "measure": {"type": "boolean", "description": "Also each row's total volume and body count (default true)"},
+                }),
+                &[],
+            ),
+            Effect::Edits,
+        ),
         tool("undo", "Undo", "Undo the last change to the design.", object(json!({}), &[]), Effect::Edits),
         tool("redo", "Redo", "Redo the last undone change.", object(json!({}), &[]), Effect::Edits),
         tool(
@@ -1121,6 +1141,7 @@ fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value, a: &Map<String
         },
         "screenshot" => return screenshot(b, a),
         "compare_picture" => return compare_picture(b, a, opts),
+        "variant_views" => return variant_views(b, a, opts),
         "batch" => return batch(b, a, opts, ctx),
         "check_parameters" => return check_parameters(b, a, opts),
         "execute" => return execute(b, a, opts),
@@ -3666,6 +3687,128 @@ fn compare_picture(b: &mut dyn Backend, a: &Map<String, Value>, opts: Options) -
         }
         Err(e) => text_result(&Value::String(e), true, opts),
     }
+}
+
+/// `variant_views`: the configuration table's rows, each switched to and captured from the same camera
+/// and at the same scale, side by side in one picture, left to right; the design returns to the row it
+/// was on whatever happens. A way to compare A and B before choosing one (`config.activate` keeps
+/// one). Rows are switched with `config.activate`: `config.preview` tries a row on a copy and changes
+/// nothing, so a picture taken after it would show the design as it was.
+fn variant_views(b: &mut dyn Backend, a: &Map<String, Value>, opts: Options) -> Value {
+    let table = match exec(b, "config.table", json!({})) {
+        Ok(table) => table,
+        Err(e) => return text_result(&Value::String(e), true, opts),
+    };
+    let back_to = table.get("active").cloned().filter(|v| !v.is_null()).unwrap_or(Value::Null);
+    let rows: Vec<(String, String)> = table
+        .get("rows")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|r| Some((r.get("name")?.as_str()?.to_string(), r.get("id").map(|id| id.to_string()).unwrap_or_default())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let named = |key: &str| rows.iter().find(|(name, id)| name == key || id == key).map(|(name, _)| name.clone());
+    let wanted: Vec<String> = match a.get("rows").and_then(Value::as_array) {
+        Some(given) if !given.is_empty() => {
+            let named_rows: Result<Vec<String>, String> = given
+                .iter()
+                .map(|v| {
+                    let key = v
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| v.as_u64().map(|n| n.to_string()))
+                        .ok_or_else(|| "`rows` must name rows".to_string())?;
+                    named(&key).ok_or_else(|| format!("no configuration row \"{key}\" (config.table lists them)"))
+                })
+                .collect();
+            match named_rows {
+                Ok(rows) => rows,
+                Err(e) => return text_result(&Value::String(e), true, opts),
+            }
+        }
+        _ => rows.iter().map(|(name, _)| name.clone()).collect(),
+    };
+    if wanted.len() < 2 {
+        return text_result(
+            &Value::String("variant_views: name at least two configuration rows to compare (config.row adds one)".into()),
+            true,
+            opts,
+        );
+    }
+    // The camera every row is captured from: the one given, or the one the first row's view framed.
+    let mut camera = a.get("camera").filter(|c| !c.is_null()).cloned();
+    let mut args = a.clone();
+    let measure = a.get("measure").and_then(Value::as_bool).unwrap_or(true);
+    let mut shots = Vec::new();
+    let mut report = Vec::new();
+    let mut failure = None;
+    for row in &wanted {
+        if let Err(e) = exec(b, "config.activate", json!({"row": row})) {
+            failure = Some(e);
+            break;
+        }
+        if let Some(c) = &camera {
+            args.insert("camera".into(), c.clone());
+            args.remove("view");
+        }
+        match capture(b, &args) {
+            Ok((png, info)) => {
+                if camera.is_none() {
+                    camera = b.call("ui.inspect", json!({})).ok().and_then(|v| v.get("camera").cloned());
+                }
+                let mut line = json!({"row": row, "picture": info});
+                if measure && let Ok(m) = exec(b, "inspect.measure", json!({"summary": true})) {
+                    line["volume_mm3"] = m["total"]["volume_mm3"].clone();
+                    line["bodies"] = m["body_count"].clone();
+                }
+                report.push(line);
+                shots.push(png);
+            }
+            Err(e) => {
+                failure = Some(e);
+                break;
+            }
+        }
+    }
+    // The design goes back to the row it was on, whether or not every picture was taken.
+    let restored = exec(b, "config.activate", json!({"row": back_to})).is_ok();
+    if let Some(e) = failure {
+        let note = if restored { e } else { format!("{e}; the design could not be put back on row {back_to}") };
+        return text_result(&Value::String(note), true, opts);
+    }
+    match side_by_side(&shots) {
+        Ok(png) => {
+            let text = json!({"rows": wanted, "order": "left to right", "pictures": report, "restored_row": back_to});
+            solidcraft_mcp_server::image_result(&png, "image/png", text.to_string())
+        }
+        Err(e) => text_result(&Value::String(format!("variant_views: {e}")), true, opts),
+    }
+}
+
+/// Pictures side by side in one, a gap between them, on a dark background.
+pub(crate) fn side_by_side(shots: &[Vec<u8>]) -> Result<Vec<u8>, String> {
+    use image::ImageEncoder as _;
+    let pictures = shots
+        .iter()
+        .map(|png| image::load_from_memory(png).map_err(|e| format!("a picture could not be read: {e}")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let gap = 8u32;
+    let height = pictures.iter().map(image::DynamicImage::height).max().unwrap_or(1).max(1);
+    let width = pictures.iter().map(image::DynamicImage::width).sum::<u32>().max(1) + gap * pictures.len().saturating_sub(1) as u32;
+    let mut out = image::RgbaImage::from_pixel(width, height, image::Rgba([30, 30, 30, 255]));
+    let mut x = 0u32;
+    for picture in pictures {
+        let picture = picture.to_rgba8();
+        image::imageops::replace(&mut out, &picture, i64::from(x), 0);
+        x += picture.width() + gap;
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::codecs::png::PngEncoder::new(&mut png)
+        .write_image(out.as_raw(), width, height, image::ExtendedColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(png.into_inner())
 }
 
 fn capture(b: &mut dyn Backend, a: &Map<String, Value>) -> Result<(Vec<u8>, Value), String> {

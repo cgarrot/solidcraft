@@ -2695,6 +2695,54 @@ fn compare_picture_returns_the_overlay_as_an_image() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// `variant_views`: the configuration rows side by side in one picture, each with its volume, and
+/// the design back on the row it was on.
+#[test]
+fn variant_views_shows_the_rows_side_by_side_and_comes_back() {
+    // The pictures need the renderer the tests install (`renders`).
+    if !renders() {
+        return;
+    }
+    let mut s = server();
+    tool(&mut s, "execute", json!({"command": "parameters.add", "params": {"name": "W", "expression": "100 mm"}}));
+    tool(&mut s, "execute", json!({"command": "parameters.add", "params": {"name": "H", "expression": "10 mm"}}));
+    tool(&mut s, "execute", json!({"command": "solid.box", "params": {"length": "W", "width": 60, "height": "H"}}));
+    tool(&mut s, "execute", json!({"command": "config.configure", "params": {"params": ["W", "H"]}}));
+    tool(&mut s, "execute", json!({"command": "config.row", "params": {"name": "Tall", "values": {"param:H": "40 mm"}}}));
+    let r = raw_tool(&mut s, "variant_views", json!({"rows": ["Default", "Tall"], "view": "iso", "width": 120, "height": 90}));
+    assert_ne!(r["result"]["isError"], json!(true), "{r}");
+    let content = r["result"]["content"].as_array().unwrap();
+    assert_eq!(content[0]["type"], "image", "{content:?}");
+    assert!(content[0]["data"].as_str().unwrap().starts_with("iVBORw0KGgo"), "not a PNG");
+    let info: Value = serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(info["rows"], json!(["Default", "Tall"]), "{info}");
+    assert_eq!(info["order"], "left to right");
+    let volumes: Vec<f64> = info["pictures"].as_array().unwrap().iter().map(|p| p["volume_mm3"].as_f64().unwrap()).collect();
+    assert_eq!(volumes, vec![60000.0, 240000.0], "{info}");
+    // The design is back on the row it was on.
+    let table = tool(&mut s, "execute", json!({"command": "config.table", "params": {}}));
+    assert_eq!(table["active"], json!("Default"), "{table}");
+    // A name that is no row is refused before anything changes.
+    let r = raw_tool(&mut s, "variant_views", json!({"rows": ["Default", "Nope"]}));
+    assert_eq!(r["result"]["isError"], json!(true), "{r}");
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("no configuration row"), "{r}");
+}
+
+#[test]
+fn pictures_side_by_side_keep_their_size_with_a_gap() {
+    use image::ImageEncoder as _;
+    let png = |w: u32, h: u32| {
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        image::codecs::png::PngEncoder::new(&mut cursor)
+            .write_image(vec![255u8; (w * h * 4) as usize].as_slice(), w, h, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        cursor.into_inner()
+    };
+    let out = crate::tools::side_by_side(&[png(4, 2), png(6, 2)]).unwrap();
+    let picture = image::load_from_memory(&out).unwrap();
+    assert_eq!((picture.width(), picture.height()), (4 + 8 + 6, 2));
+}
+
 #[test]
 fn compare_picture_part_fills_crop_is_accepted_and_forwarded() {
     use image::ImageEncoder as _;

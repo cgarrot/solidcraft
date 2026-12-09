@@ -17,12 +17,12 @@ solidcraft-engine = { workspace = true }
 solidcraft-control = { workspace = true }
 solidcraft-mcp-server = { workspace = true }
 serde_json = { workspace = true }
+# Pictures side by side (`variant_views`) and the tests' synthetic reference pictures.
+image = { workspace = true }
 
 [dev-dependencies]
 # The renderer `solidcraft-cli mcp` installs, so the tests' screenshots are drawn as the server's.
 solidcraft-gpu = { workspace = true }
-# Synthetic reference pictures for the compare_picture test.
-image = { workspace = true }
 # A temporary folder per test, removed when the test ends, a failure included.
 tempfile = "3.27"
 
