@@ -2138,6 +2138,51 @@ fn a_batch_with_a_wrong_expected_volume_is_flagged_and_the_design_kept() {
     assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("volume: measured 24000, expected 24120 (-0.50 %)"), "{r}");
 }
 
+/// One body's volume can be expected by name (`body_volumes`): what an agent computes for a new
+/// body on a design that already has others, where the total is everyone's. A body that is not
+/// there, and a volume off by more than its tolerance, are each named.
+#[test]
+fn expect_takes_each_bodys_volume_by_name() {
+    let mut s = server();
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "solid.box", "params": {"length": 40, "width": 30, "height": 20, "corner": [0, 0, 0], "body_name": "Slab"}}),
+    );
+    let cube = json!({"command": "solid.box", "params": {"length": 10, "width": 10, "height": 10, "corner": [100, 0, 0], "body_name": "Cube"}});
+    // The whole design's volume is far from the new body's: expecting the cube alone passes.
+    let r = raw_tool(&mut s, "batch", json!({"commands": [cube.clone()], "expect": {"body_volumes": {"Cube": 1000.0}}}));
+    assert!(r["result"]["isError"].is_null(), "{r}");
+    let body: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(body["expectation"]["ok"], true, "{body}");
+    assert_eq!(body["expectation"]["expected"]["body_volumes"], json!({"Cube": {"volume_mm3": 1000.0, "tol": 0.05}}), "{body}");
+    // 5 % off passes at the per-body default; the same estimate tight at 1 % names the body.
+    tool(&mut s, "execute", json!({"command": "edit.undo", "params": {}}));
+    let r = tool(&mut s, "batch", json!({"commands": [cube.clone()], "expect": {"body_volumes": {"Cube": 1050.0}}}));
+    assert_eq!(r["expectation"]["ok"], true, "{r}");
+    tool(&mut s, "execute", json!({"command": "edit.undo", "params": {}}));
+    let r = raw_tool(&mut s, "batch", json!({"commands": [cube.clone()], "expect": {"body_volumes": {"Cube": {"volume_mm3": 1050.0, "tol": 0.01}}}}));
+    assert_eq!(r["result"]["isError"], true, "{r}");
+    let first = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(first.starts_with("expectation not met: body `Cube`: measured 1000, expected 1050 (-4.76 %)."), "{first}");
+    // A body that is not there is named with the bodies there are.
+    tool(&mut s, "execute", json!({"command": "edit.undo", "params": {}}));
+    let r = raw_tool(&mut s, "batch", json!({"commands": [cube], "expect": {"body_volumes": {"Dice": 1000.0}}}));
+    let first = r["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(first.contains("body `Dice`: not there (bodies: Slab, Cube)"), "{first}");
+    // Malformed ones are refused before anything runs.
+    let before = tool(&mut s, "measure", json!({}))["body_count"].clone();
+    for bad in [json!({"body_volumes": {"Cube": {"liters": 1}}}), json!({"body_volumes": [1000]}), json!({"body_volumes": {"": 1000}})] {
+        let r = raw_tool(
+            &mut s,
+            "batch",
+            json!({"commands": [{"command": "solid.box", "params": {"length": 1, "width": 1, "height": 1, "corner": [300, 0, 0]}}], "expect": bad}),
+        );
+        assert_eq!(r["result"]["isError"], true, "{bad}: {r}");
+    }
+    assert_eq!(tool(&mut s, "measure", json!({}))["body_count"], before, "nothing ran");
+}
+
 /// A wrong body count and a wrong bounding box are each named, with the coordinates that are
 /// off; a bounding box within 0.05 mm matches.
 #[test]

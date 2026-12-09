@@ -24,6 +24,9 @@ const MAX_IMAGE_BYTES: usize = 32 << 20;
 const EXPECT_VOLUME_TOL: f64 = 0.002;
 /// Absolute tolerance on each expected bounding-box coordinate, mm.
 const EXPECT_BBOX_TOL_MM: f64 = 0.05;
+/// Relative tolerance on one body's expected volume: a hand estimate of a part is rarely within a
+/// fifth of a percent, so a per-body expectation starts loose (5 %) and `tol` tightens it.
+const EXPECT_BODY_TOL: f64 = 0.05;
 
 const VIEWS: &[&str] = &["iso", "home", "front", "back", "top", "bottom", "left", "right", "fit"];
 /// What `check_parameters` can report.
@@ -39,8 +42,9 @@ fn expect_schema() -> Value {
                         {ok, measured: {volume_mm3, bodies, bbox}, expected, mismatch: [\"volume: measured X, expected Y (+Z %)\", ...]}. \
                         A mismatch is a tool error that names it first; the design is kept as built, so inspect it and fix it or carry on",
         "properties": {
-            "volume_mm3": {"type": "number", "description": "Total volume of the closed bodies, mm³"},
-            "tol": {"type": "number", "description": "Relative tolerance on the volume (default 0.002)"},
+            "volume_mm3": {"type": "number", "description": "Total volume of all the closed bodies of the whole design, mm³ (for one new body on an existing design, expect `body_volumes` instead)"},
+            "tol": {"type": "number", "description": "Relative tolerance on the total volume (default 0.002: a hand estimate of an organic shape gives 0.05, or expects `body_volumes` instead)"},
+            "body_volumes": {"type": "object", "description": "Per body, by name: {\"Pied\": {\"volume_mm3\": 88000, \"tol\": 0.05}} or {\"Pied\": 88000} (tol defaults to 0.05). A body that is not there is a mismatch naming the bodies there are", "additionalProperties": true},
             "bodies": {"type": "integer", "description": "Number of bodies"},
             "bbox": {
                 "type": "object",
@@ -1194,6 +1198,9 @@ struct Expect {
     tol: f64,
     bodies: Option<u64>,
     bbox: Option<([f64; 3], [f64; 3])>,
+    /// Each body's expected volume, by name, with its own tolerance: what to expect for one new
+    /// body on a design that already has others (the total is everyone's).
+    body_volumes: Vec<(String, f64, f64)>,
 }
 
 impl Expect {
@@ -1202,9 +1209,9 @@ impl Expect {
     fn parse(a: &Map<String, Value>) -> Result<Option<Expect>, String> {
         let Some(v) = a.get("expect").filter(|v| !v.is_null()) else { return Ok(None) };
         let Some(o) = v.as_object() else { return Err("expect: must be an object {volume_mm3?, tol?, bodies?, bbox?}".into()) };
-        if let Some(k) = o.keys().find(|k| !["volume_mm3", "tol", "bodies", "bbox"].contains(&k.as_str())) {
+        if let Some(k) = o.keys().find(|k| !["volume_mm3", "tol", "bodies", "bbox", "body_volumes"].contains(&k.as_str())) {
             let k: String = k.chars().take(64).collect();
-            return Err(format!("expect: unknown key `{k}`; its keys are: volume_mm3, tol, bodies, bbox"));
+            return Err(format!("expect: unknown key `{k}`; its keys are: volume_mm3, tol, bodies, bbox, body_volumes"));
         }
         let number = |k: &str| -> Result<Option<f64>, String> {
             match o.get(k) {
@@ -1228,10 +1235,49 @@ impl Expect {
             None | Some(Value::Null) => None,
             Some(v) => Some(Self::parse_bbox(v)?),
         };
-        if volume_mm3.is_none() && bodies.is_none() && bbox.is_none() {
-            return Err("expect: nothing to check; give volume_mm3, bodies or bbox".into());
+        let body_volumes = match o.get("body_volumes") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Object(bodies)) => {
+                let mut out = Vec::new();
+                for (name, v) in bodies {
+                    if name.trim().is_empty() {
+                        return Err("expect: a key of `body_volumes` is a body's name".into());
+                    }
+                    let volume_of = |v: &Value, what: &str| -> Result<f64, String> {
+                        v.as_f64()
+                            .filter(|x| x.is_finite() && *x >= 0.0)
+                            .ok_or_else(|| format!("expect: `body_volumes.{what}` must be a volume in mm³, 0 or more"))
+                    };
+                    let (volume, tol) = match v {
+                        Value::Object(_) => {
+                            if let Some(k) = v.as_object().and_then(|o| o.keys().find(|k| !["volume_mm3", "tol"].contains(&k.as_str()))) {
+                                let k: String = k.chars().take(64).collect();
+                                return Err(format!("expect: unknown key `body_volumes.{name}.{k}`; its keys are: volume_mm3, tol"));
+                            }
+                            (
+                                volume_of(v.get("volume_mm3").ok_or("expect: `body_volumes.<body>` needs volume_mm3")?, "volume_mm3")?,
+                                v.get("tol")
+                                    .map(|t| {
+                                        t.as_f64()
+                                            .filter(|x| x.is_finite() && *x >= 0.0)
+                                            .ok_or("expect: `body_volumes.<body>.tol` must be a number, 0 or more")
+                                    })
+                                    .transpose()?
+                                    .unwrap_or(EXPECT_BODY_TOL),
+                            )
+                        }
+                        _ => (volume_of(v, name)?, EXPECT_BODY_TOL),
+                    };
+                    out.push((name.trim().to_string(), volume, tol));
+                }
+                out
+            }
+            Some(_) => return Err("expect: `body_volumes` must be an object by body name: {\"Pied\": {\"volume_mm3\": 88000}}".into()),
+        };
+        if volume_mm3.is_none() && bodies.is_none() && bbox.is_none() && body_volumes.is_empty() {
+            return Err("expect: nothing to check; give volume_mm3, bodies, bbox or body_volumes".into());
         }
-        Ok(Some(Expect { volume_mm3, tol, bodies, bbox }))
+        Ok(Some(Expect { volume_mm3, tol, bodies, bbox, body_volumes }))
     }
 
     fn parse_bbox(v: &Value) -> Result<([f64; 3], [f64; 3]), String> {
@@ -1269,6 +1315,14 @@ impl Expect {
         if let Some((min, max)) = self.bbox {
             e.insert("bbox".into(), json!({"min": min, "max": max}));
         }
+        if !self.body_volumes.is_empty() {
+            e.insert(
+                "body_volumes".into(),
+                Value::Object(
+                    self.body_volumes.iter().map(|(name, volume, tol)| (name.clone(), json!({"volume_mm3": volume, "tol": tol}))).collect(),
+                ),
+            );
+        }
         Value::Object(e)
     }
 
@@ -1290,6 +1344,23 @@ impl Expect {
                     mismatch.push(format!("volume: measured {}, expected {}{pct}", num(v), num(e)));
                 }
                 None => mismatch.push(format!("volume: not measured (no closed body), expected {}", num(e))),
+            }
+        }
+        for (name, e, tol) in &self.body_volumes {
+            let measured = m["bodies"].as_array().into_iter().flatten().find(|body| body["name"].as_str() == Some(name.as_str()));
+            match measured {
+                None => {
+                    let there: Vec<&str> = m["bodies"].as_array().into_iter().flatten().filter_map(|body| body["name"].as_str()).collect();
+                    mismatch.push(format!("body `{name}`: not there (bodies: {})", there.join(", ")));
+                }
+                Some(body) => match body["volume_mm3"].as_f64() {
+                    Some(v) if (v - e).abs() <= tol * e.abs() => {}
+                    Some(v) => {
+                        let pct = if *e != 0.0 { format!(" ({:+.2} %)", (v - e) / e * 100.0) } else { String::new() };
+                        mismatch.push(format!("body `{name}`: measured {}, expected {}{pct}", num(v), num(*e)));
+                    }
+                    None => mismatch.push(format!("body `{name}`: not measured (not a closed body), expected {}", num(*e))),
+                },
             }
         }
         if let Some(e) = self.bodies
