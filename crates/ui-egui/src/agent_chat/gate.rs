@@ -450,6 +450,17 @@ pub fn request_as(method: &str, params: &Value, undo_left: usize, reach: Reach) 
     if let Some(kind) = not_named_fields(params) {
         return refuse_shape(method, kind);
     }
+    // The person's other open tabs: the agent may list them, and read one through a request's
+    // `document`; switching, opening or closing a tab stays the person's.
+    if method == "ui.documents" {
+        return if params.get("action").is_none_or(Value::is_null) {
+            Verdict::Run { change: false }
+        } else {
+            Verdict::Refuse(
+                "`ui.documents`: in the agent chat the open tabs are listed only; to read another one, give a request its `document`".into(),
+            )
+        };
+    }
     if !METHODS.contains(&method) && !(method == "ui.help" && params.get("item").is_none_or(Value::is_null)) {
         return Verdict::Refuse(format!("`{method}` is not available in the agent chat"));
     }
@@ -1315,5 +1326,17 @@ mod tests {
         }
         // The command itself is judged the same way whatever was remembered.
         assert!(matches!(request("engine.execute", &real, 0), Verdict::Ask(_)));
+    }
+
+    /// The person's other open tabs: the agent lists them and reads one through a request's
+    /// `document`; it never switches, opens or closes a tab.
+    #[test]
+    fn the_open_tabs_are_listed_not_switched() {
+        assert_eq!(request("ui.documents", &json!({}), 0), Verdict::Run { change: false });
+        assert_eq!(request("ui.documents", &json!({"action": null}), 0), Verdict::Run { change: false });
+        for action in ["switch", "close", "new"] {
+            let verdict = request("ui.documents", &json!({"action": action, "index": 1}), 0);
+            assert!(matches!(&verdict, Verdict::Refuse(e) if e.contains("ui.documents")), "{action}: {verdict:?}");
+        }
     }
 }

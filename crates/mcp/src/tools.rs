@@ -474,7 +474,7 @@ pub fn tool_definitions_with(opts: Options) -> Vec<Value> {
             "The desktop app's open design tabs: their names, which is active, which have unsaved changes, and any prompt waiting on a person. \
              With no action, lists them. `action` `switch` and `index` turn to that tab; `close` closes the tab at `index` (the active one when \
              omitted); `new` opens a new empty design. Closing a tab that has unsaved changes is refused, naming the design, unless `force: true` \
-             says to discard them. Programmatic calls never open a \"save changes?\" dialog. External MCP clients only; not available in the in-app Assistant. Needs the desktop app: headless returns an error.",
+             says to discard them. Programmatic calls never open a \"save changes?\" dialog. In the in-app Assistant the tabs are listed only (to read another one, give a read-only request its `document`: switching, opening and closing stay the person's). Needs the desktop app: headless returns an error.",
             object(
                 json!({
                     "action": {"type": "string", "enum": ["new", "switch", "close"], "description": "new, switch or close (default: just list the tabs)"},

@@ -1034,6 +1034,49 @@ fn a_peer_message_is_a_message_of_its_own() {
     assert!(late.recv_timeout(wait).unwrap()["error"].as_str().is_some_and(|e| e.contains("no message in progress")));
 }
 
+/// A chat reads another open tab when its request names it (`document`): the read runs on that
+/// design, and nothing changes it.
+#[test]
+fn a_chat_reads_another_open_tab_without_changing_it() {
+    let (mut app, tx) = app_in_a_turn();
+    crate::documents::open_tab_behind(&mut app, solidcraft_engine::Session::default()).unwrap();
+    assert_eq!(app.docs.count(), 2, "a tab behind the one the chat works on");
+    let (other_tab, other_id) = {
+        let slot = app.docs.slot(1).unwrap();
+        (slot.tab, slot.session.document_id.clone())
+    };
+    assert_ne!(other_tab, app.docs.current_tab());
+    let wait = std::time::Duration::from_secs(30);
+
+    // A change aimed at the other tab is refused: a message changes only the design it began on.
+    let change = ask(
+        &tx,
+        "engine.execute",
+        json!({"command": "solid.box", "params": {"length": 10, "width": 10, "height": 10, "corner": [0, 0, 0]}, "document": other_id}),
+    );
+    frame(&mut app);
+    let r = change.recv_timeout(wait).unwrap();
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("would change another design")), "{r}");
+
+    // A read aimed at it answers for that design.
+    let read = ask(&tx, "document.revision", json!({"document": other_id}));
+    frame(&mut app);
+    let r = read.recv_timeout(wait).unwrap();
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["result"]["document_id"], json!(other_id), "{r}");
+
+    // Its tab name works too, and a name that matches nothing says so.
+    let by_tab = ask(&tx, "document.revision", json!({"document": other_tab}));
+    frame(&mut app);
+    let r = by_tab.recv_timeout(wait).unwrap();
+    assert_eq!(r["result"]["document_id"], json!(other_id), "{r}");
+    let none = ask(&tx, "document.revision", json!({"document": "no such design"}));
+    frame(&mut app);
+    let r = none.recv_timeout(wait).unwrap();
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("no open design matches")), "{r}");
+    end_turn(&mut app);
+}
+
 /// A message from another agent that comes while the person's own message is in progress is shown
 /// where it arrived, and changes nothing of that message.
 #[test]

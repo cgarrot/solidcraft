@@ -204,6 +204,15 @@ labelled with it. A message that comes during one of the person's messages is sh
 arrives and changes nothing of that message. On a replay (`session/load`) the same updates bring
 the conversation back as it happened.
 
+### Other open tabs
+
+The agent works on the design its chat was opened on. When the person asks it to look at another
+open design, `documents` lists the open tabs (name, document id, file, unsaved changes), and any
+read-only request takes `document` (a tab's document id, tab id, file path or name) to run on that
+design: `inspect_design`, `measure`, `body_topology`, `document.revision`, and read-only commands
+through `call_command`. A request that would change a design never names another tab: a message
+changes only the design it began on. Switching, opening and closing tabs stay the person's.
+
 ### Voice dictation
 
 The microphone beside the send button records what you say and puts the transcript in the message

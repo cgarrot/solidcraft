@@ -3453,6 +3453,63 @@ pub fn open_sessions(app: &SolveApp) -> Vec<&Session> {
     app.docs.slots.iter().map(|s| s.as_ref().map_or(&app.session, |d| &d.session)).collect()
 }
 
+/// An open design as a request's `document` selector may name it.
+#[derive(Clone, Debug)]
+pub(crate) struct OpenTab {
+    pub tab: u64,
+    pub document_id: String,
+    pub path: Option<String>,
+    pub name: String,
+}
+
+/// Every open design in tab order, with its tab: what the chat's gate reads to send a request to
+/// another tab than the one the message works on.
+pub(crate) fn open_tabs(app: &SolveApp) -> Vec<OpenTab> {
+    let sessions = open_sessions(app);
+    (0..sessions.len())
+        .map(|i| {
+            let tab =
+                if i == app.docs.active { app.docs.current_tab() } else { app.docs.slots.get(i).and_then(Option::as_ref).map_or(0, |slot| slot.tab) };
+            let session = sessions[i];
+            OpenTab { tab, document_id: session.document_id.clone(), path: session.path.clone(), name: tab_name(app, session) }
+        })
+        .collect()
+}
+
+/// The tab a `document` selector names among `tabs`: a document id, a tab id (a number, or text
+/// that reads as one), a file path, or a tab name (when only one open tab has it).
+pub(crate) fn resolve_open_tab(tabs: &[OpenTab], selector: &Value) -> Result<u64, String> {
+    let key = match selector {
+        Value::String(s) if !s.trim().is_empty() => s.trim(),
+        Value::Number(n) => {
+            let tab = n.as_u64().filter(|&t| t != 0).ok_or("`document` must be a tab id above 0, a document id, a path or a tab name")?;
+            return tabs
+                .iter()
+                .find(|t| t.tab == tab)
+                .map(|t| t.tab)
+                .ok_or_else(|| "no open design matches `document` (the `documents` tool lists the open tabs)".to_string());
+        }
+        _ => return Err("`document` must be a non-empty string (document id, path or tab name) or a tab id".to_string()),
+    };
+    if let Some(tab) = tabs.iter().find(|t| t.document_id == key) {
+        return Ok(tab.tab);
+    }
+    if let Ok(tab) = key.parse::<u64>()
+        && let Some(tab) = tabs.iter().find(|t| t.tab == tab)
+    {
+        return Ok(tab.tab);
+    }
+    if let Some(tab) = tabs.iter().find(|t| t.path.as_deref().is_some_and(|p| same_path(p, key))) {
+        return Ok(tab.tab);
+    }
+    let mut hits = tabs.iter().filter(|t| t.name == key);
+    match (hits.next(), hits.next()) {
+        (Some(tab), None) => Ok(tab.tab),
+        (Some(_), Some(_)) => Err(format!("`document` \"{key}\" matches more than one open tab; give its document id or file path")),
+        (None, _) => Err("no open design matches `document` (the `documents` tool lists the open tabs)".to_string()),
+    }
+}
+
 /// Closing tab `i` asks to save first: it has changes, and is not a STEP, IGES or mesh file
 /// opened and only looked at (#15111), whose file still holds all of it.
 fn dirty(app: &SolveApp, i: usize) -> bool {

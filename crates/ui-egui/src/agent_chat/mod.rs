@@ -4321,11 +4321,35 @@ fn pump_tools(app: &mut SolveApp) {
     if let Some(tab) = app.agent_chat.target_tab().filter(|tab| *tab != app.docs.current_tab()) {
         let SolveApp { agent_chat, docs, preferences, policy, control_held, .. } = app;
         if let Some(slot) = docs.slot_for_tab_mut(tab) {
-            pump_tools_for(agent_chat, &mut slot.session, preferences, policy, &mut slot.jobs.chat_jobs.held, Some(control_held), false);
+            pump_tools_for(
+                agent_chat,
+                &mut slot.session,
+                preferences,
+                policy,
+                &mut slot.jobs.chat_jobs.held,
+                Some(control_held),
+                false,
+                &[],
+                &mut Vec::new(),
+            );
         }
         return;
     }
-    pump_tools_for(&mut app.agent_chat, &mut app.session, &app.preferences, &app.policy, &mut app.chat_jobs.held, None, true);
+    // A request of this chat may name another open tab (`document`) to read it: it goes to that tab.
+    let tabs = crate::documents::open_tabs(app);
+    let mut foreign = Vec::new();
+    pump_tools_for(&mut app.agent_chat, &mut app.session, &app.preferences, &app.policy, &mut app.chat_jobs.held, None, true, &tabs, &mut foreign);
+    for (tab, req) in foreign {
+        // The tab's own queue runs it on its design (`drain_background_chat_jobs`); the active
+        // tab is the one this chat works on.
+        if tab == app.docs.current_tab() {
+            app.chat_jobs.held.push_back(req);
+        } else if let Some(slot) = app.docs.slot_for_tab_mut(tab) {
+            slot.jobs.chat_jobs.held.push_back(req);
+        } else {
+            let _ = req.reply.send(json!({"ok": false, "error": "that design tab is no longer open"}));
+        }
+    }
 }
 
 fn pump_tools_for(
@@ -4336,6 +4360,8 @@ fn pump_tools_for(
     out_held: &mut std::collections::VecDeque<ControlRequest>,
     mut foreground_held: Option<&mut std::collections::VecDeque<ControlRequest>>,
     foreground: bool,
+    tabs: &[crate::documents::OpenTab],
+    foreign: &mut Vec<(u64, ControlRequest)>,
 ) {
     let Some(rx) = chat.tools_rx.take() else { return };
     let configured = preferences.agent_chat_turn_limit;
@@ -4436,6 +4462,29 @@ fn pump_tools_for(
         };
         match verdict {
             gate::Verdict::Run { change } => {
+                // A request that names another open tab (`document`) reads it there: a message
+                // changes only the design it began on, and a picture needs its design on screen.
+                if let Some(selector) = req.params.get("document").filter(|v| !v.is_null()).cloned() {
+                    let shown = req.method.starts_with("ui.");
+                    match (crate::documents::resolve_open_tab(tabs, &selector), shown || change) {
+                        (Ok(tab), false) => {
+                            crate::documents::strip_document_param(&req.method, &mut req.params);
+                            foreign.push((tab, req));
+                        }
+                        (Ok(_), true) if shown => {
+                            let error = format!("`{}` shows the design on screen: it cannot name another tab", req.method);
+                            refuse(req, error);
+                        }
+                        (Ok(_), true) => refuse(
+                            req,
+                            format!(
+                                "`{tool}` would change another design: a message changes only the design it began on (reading other open tabs is allowed)"
+                            ),
+                        ),
+                        (Err(e), _) => refuse(req, e),
+                    }
+                    continue;
+                }
                 if change {
                     if turn.changes >= limit {
                         let first = !turn.limit_told;
@@ -4743,7 +4792,7 @@ fn poll_background_chats(app: &mut SolveApp, ctx: &egui::Context) {
                 for (endpoint, models) in chat.models_cache.drain() {
                     agent_chat.models_cache.insert(endpoint, models);
                 }
-                pump_tools_for(&mut chat, session, preferences, policy, &mut chat_jobs.held, Some(control_held), false);
+                pump_tools_for(&mut chat, session, preferences, policy, &mut chat_jobs.held, Some(control_held), false, &[], &mut Vec::new());
             } else if let Some(target_slot) = docs.slot_for_tab_mut(target) {
                 poll_background_events(
                     &mut chat,
@@ -4770,6 +4819,8 @@ fn poll_background_chats(app: &mut SolveApp, ctx: &egui::Context) {
                     &mut target_slot.jobs.chat_jobs.held,
                     Some(control_held),
                     false,
+                    &[],
+                    &mut Vec::new(),
                 );
             }
             let target_busy = if target == current_tab {
@@ -4798,7 +4849,17 @@ fn poll_background_chats(app: &mut SolveApp, ctx: &egui::Context) {
         for (endpoint, models) in slot.agent_chat.models_cache.drain() {
             agent_chat.models_cache.insert(endpoint, models);
         }
-        pump_tools_for(&mut slot.agent_chat, &mut slot.session, preferences, policy, &mut slot.jobs.chat_jobs.held, None, false);
+        pump_tools_for(
+            &mut slot.agent_chat,
+            &mut slot.session,
+            preferences,
+            policy,
+            &mut slot.jobs.chat_jobs.held,
+            None,
+            false,
+            &[],
+            &mut Vec::new(),
+        );
         if slot.jobs.chat_jobs.has_chat_work() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         } else if matches!(slot.agent_chat.state(), State::Busy | State::Starting) || !slot.agent_chat.held.is_empty() {
