@@ -60,5 +60,9 @@ The body is named after the file (`plate.stl` → `plate`) and lives in a compon
   the volume.
 - `mesh_probe` reads a mesh: on a solid it answers that `model.mesh` has no triangles — measure a
   solid with `inspect.measure`.
+- More than 16,384 triangles (a detailed scan, an exported IKEA model): `model.mesh` does not
+  transfer it, and `mesh.convert` has the same limit. `mesh_probe` then gives the engine's own
+  measures and the `mesh.reduce` to run (`triangle_count: 16000` makes a lighter copy, a feature of
+  the timeline); probe and convert the copy, and `body.remove` it afterwards.
 - The imported mesh is the reference: keep it (hidden or in its own component) until the rebuild is
   verified, then `body.remove` it.

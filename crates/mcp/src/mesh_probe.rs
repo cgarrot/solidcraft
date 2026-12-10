@@ -34,6 +34,19 @@ fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// A mesh beyond what `model.mesh` transfers (16,384 triangles): what the engine measures anyway,
+/// and the way to a probe of a lighter copy.
+fn beyond_transfer(b: &mut dyn Backend, body: &str, why: String, opts: Options) -> Value {
+    let measured = exec(b, "inspect.measure", json!({"bodies": [body], "summary": true})).unwrap_or(Value::Null);
+    let out = json!({
+        "body": body, "partial": true, "why": why, "measured": measured,
+        "how_to_go_on": format!(
+            "`mesh.reduce {{\"body\": \"{body}\", \"triangle_count\": 16000}}` makes a lighter copy (a feature of the timeline; `body.remove` deletes it afterwards): `mesh_probe` on the copy gives the planes, the reach and the sections. `mesh.convert` has the same limit, so the copy is the one to convert as well."
+        ),
+    });
+    text_result(&out, false, opts)
+}
+
 fn round2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0
 }
@@ -55,6 +68,7 @@ pub(crate) fn mesh_probe(b: &mut dyn Backend, args: &serde_json::Map<String, Val
     };
     let mesh = match exec(b, "model.mesh", json!({"body": body, "tolerance": 0.2})) {
         Ok(mesh) => mesh,
+        Err(e) if e.contains("transfer budget") => return beyond_transfer(b, &body, e, opts),
         Err(e) => {
             return text_result(&Value::String(format!("mesh_probe: {e} (it reads a mesh body: one imported or scanned, not a solid)")), true, opts);
         }

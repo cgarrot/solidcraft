@@ -2923,6 +2923,19 @@ fn a_mesh_body_is_measured_in_numbers_to_rebuild_it_from() {
     assert!((span[0].as_f64().unwrap() - 5.0).abs() < 0.1 && span[1] == json!(20.0), "hole then material: {ray}");
     assert_eq!(sections[1]["empty"], json!(true), "{}", sections[1]);
 
+    // A mesh beyond what `model.mesh` transfers is still measured, and told how to get a lighter copy.
+    tool(&mut s, "execute", json!({"command": "file.new", "params": {}}));
+    let sphere = dir.join("sphere.stl");
+    tool(&mut s, "execute", json!({"command": "solid.sphere", "params": {"diameter": 40, "centre": [0, 0, 0]}}));
+    tool(&mut s, "execute", json!({"command": "file.export", "params": {"path": sphere.to_string_lossy(), "format": "stl", "quality": "finest"}}));
+    tool(&mut s, "execute", json!({"command": "file.new", "params": {}}));
+    let r = tool(&mut s, "execute", json!({"command": "file.insert_mesh", "params": {"path": sphere.to_string_lossy()}}));
+    assert_eq!(r["created_bodies"], json!(["sphere"]), "{r}");
+    let r = tool(&mut s, "mesh_probe", json!({}));
+    assert_eq!(r["partial"], json!(true), "{r}");
+    assert!(r["why"].as_str().is_some_and(|w| w.contains("transfer budget")), "{r}");
+    assert!(r["how_to_go_on"].as_str().is_some_and(|w| w.contains("mesh.reduce")), "{r}");
+
     // Flags written as words are read as booleans (the first error class of the session reviews).
     let r = raw_tool(&mut s, "inspect_design", json!({"measure": "false", "sketches": "false", "timeline": "true", "bodies": "false"}));
     assert!(r["result"]["isError"].is_null(), "{r}");
