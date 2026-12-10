@@ -2773,6 +2773,115 @@ fn variant_views_shows_the_rows_side_by_side_and_comes_back() {
     assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("no configuration row"), "{r}");
 }
 
+/// `rules_check` and `rules_add`: rules written once beside the design, checked against the design
+/// as it is; a rule learned from the design as it is catches what moves.
+#[test]
+fn rules_are_checked_and_learned_beside_the_design() {
+    let mut s = server();
+    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("solidcraft-mcp-rules-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let design = dir.join("bracket.sc");
+    let rules = dir.join("bracket.rules.json");
+    tool(&mut s, "execute", json!({"command": "parameters.add", "params": {"name": "W", "expression": "120 mm"}}));
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "solid.box", "params": {"length": "W", "width": 80, "height": 10, "corner": [0, 0, 0], "body_name": "Plate"}}),
+    );
+    tool(&mut s, "execute", json!({"command": "solid.hole", "params": {"position": [12, 10, 10], "diameter": 5, "through": true, "name": "Hole 1"}}));
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "solid.hole", "params": {"position": [108, 10, 10], "diameter": 5, "through": true, "name": "Hole 2"}}),
+    );
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "solid.box", "params": {"length": 10, "width": 10, "height": 30, "corner": [30, 30, 10], "body_name": "Post"}}),
+    );
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "named_selection.save", "params": {"name": "Bolt holes", "items": [{"type": "face", "body": "Plate", "index": 6}, {"type": "face", "body": "Plate", "index": 7}]}}),
+    );
+    tool(&mut s, "execute", json!({"command": "named_selection.save", "params": {"name": "Base", "items": [{"type": "body", "name": "Plate"}]}}));
+    tool(&mut s, "execute", json!({"command": "file.save_as", "params": {"path": design.to_string_lossy()}}));
+
+    // No file yet: not an error, nothing checked.
+    let r = tool(&mut s, "rules_check", json!({}));
+    assert_eq!((r["ok"].clone(), r["checked"].clone()), (json!(true), json!(0)), "{r}");
+
+    // Rules are added beside the design; the holes' positions are learned from the design as it is.
+    let r = tool(
+        &mut s,
+        "rules_add",
+        json!({"rules": [
+            {"id": "width", "what": "Never wider than 120 mm", "check": {"type": "extent", "axis": "x", "max": 120}},
+            {"id": "bolt", "what": "The two bolt holes stay where they are", "check": {"type": "positions", "selection": "Bolt holes"}},
+            {"id": "count", "what": "Two bolt holes", "check": {"type": "count", "selection": "Bolt holes", "expect": 2}},
+            {"id": "post", "what": "The post stands on the plate", "check": {"type": "clearance", "a": "Post", "b": "Base", "max": 0.0}},
+            {"id": "param", "what": "W at most 120 mm", "check": {"type": "parameter", "name": "W", "max": 120}}
+        ]}),
+    );
+    assert_eq!(r["rules"], json!(5), "{r}");
+    assert_eq!(r["learned"].as_array().unwrap().len(), 1, "{r}");
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(&rules).unwrap()).unwrap();
+    let learned = written["rules"].as_array().unwrap().iter().find(|r| r["id"] == "bolt").unwrap()["check"]["expect"].clone();
+    assert_eq!(learned, json!([[12.0, 10.0, 5.0], [108.0, 10.0, 5.0]]), "{written}");
+
+    // Everything holds.
+    let r = tool(&mut s, "rules_check", json!({}));
+    assert_eq!((r["ok"].clone(), r["violated"].as_array().unwrap().len(), r["checked"].as_array().unwrap().len()), (json!(true), 0, 5), "{r}");
+
+    // A hole moved: the rule names it, where it is and where it should be, and selects it.
+    tool(&mut s, "execute", json!({"command": "timeline.edit", "params": {"feature": "Hole 1", "set": {"position": [18, 10, 10]}}}));
+    let r = raw_tool(&mut s, "rules_check", json!({"select": true}));
+    let body: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(r["result"]["isError"], json!(true), "a violated rule is a tool error that names it");
+    assert_eq!(body["ok"], json!(false), "{body}");
+    let ids: Vec<&str> = body["violated"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["bolt"], "{body}");
+    let bolt = &body["violated"].as_array().unwrap()[0];
+    assert_eq!(bolt["found"]["moved"][0]["at"], json!([18.0, 10.0, 5.0]), "{bolt}");
+    assert_eq!(bolt["found"]["moved"][0]["expected"], json!([12.0, 10.0, 5.0]), "{bolt}");
+    let selected = tool(&mut s, "execute", json!({"command": "selection.get", "params": {}}));
+    assert!(selected.to_string().contains("F2:bore"), "the hole out of place is selected: {selected}");
+
+    // The plate grew: the size and the parameter rules say by how much.
+    tool(&mut s, "execute", json!({"command": "parameters.change", "params": {"name": "W", "expression": "126 mm"}}));
+    let r = raw_tool(&mut s, "rules_check", json!({}));
+    let body: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let ids: Vec<&str> = body["violated"].as_array().unwrap().iter().map(|v| v["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, vec!["width", "bolt", "param"], "{body}");
+    assert_eq!(body["violated"][0]["found"]["mm"], json!(126.0), "{body}");
+    assert_eq!(body["violated"][2]["found"]["value"], json!(126.0), "{body}");
+
+    // A rule of unknown type is refused before the file changes; a rule that cannot be read is
+    // reported, not a crash.
+    let r = raw_tool(&mut s, "rules_add", json!({"rule": {"id": "x", "what": "?", "check": {"type": "magic"}}}));
+    assert_eq!(r["result"]["isError"], json!(true), "{r}");
+    let r = tool(
+        &mut s,
+        "rules_add",
+        json!({"rule": {"id": "far", "what": "A body that is not there", "check": {"type": "volume", "body": "Nope", "min": 1}}}),
+    );
+    assert_eq!(r["rules"], json!(6), "{r}");
+    // Back as it was, the rules that could be checked hold; the one that could not says why.
+    for _ in 0..2 {
+        tool(&mut s, "execute", json!({"command": "edit.undo", "params": {}}));
+    }
+    let r = raw_tool(&mut s, "rules_check", json!({}));
+    let body: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!((body["ok"].clone(), body["violated"].as_array().unwrap().len()), (json!(false), 0), "{body}");
+    assert_eq!(body["not_checked"].as_array().unwrap()[0]["id"], json!("far"), "{body}");
+    // An unsaved design has no place for its rules: `path` is asked for.
+    tool(&mut s, "execute", json!({"command": "file.new", "params": {}}));
+    let r = raw_tool(&mut s, "rules_check", json!({}));
+    assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("no file yet"), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn pictures_side_by_side_keep_their_size_with_a_gap() {
     use image::ImageEncoder as _;

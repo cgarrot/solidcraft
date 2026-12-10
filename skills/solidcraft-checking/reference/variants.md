@@ -70,6 +70,14 @@ it; `check_parameters` checks parameter values and puts the design back.
   again, `inspect.measure` and `inspect.clearance` give the value to compare with the rule;
 - write the limit in the parameter's comment ("at most 120 mm") so the person reads it in the
   Parameters table.
+- **kept once in a rules file and checked after every change**: `named_selection.save {name: "Bolt holes",
+  items: […]}`, then `rules_add {rule: {id: "bolt", what: "The bolt holes stay where they are", check:
+  {type: "positions", selection: "Bolt holes"}}}` (the positions are taken from the design as it is now), and
+  `rules_add` for the others: `{type: "extent", axis: "x", max: 120}`, `{type: "clearance", a: "Bearing
+  seat", b: "Shaft", min: 0, max: 0.1}`, `{type: "count", selection: "Bolt holes", expect: 4}`,
+  `{type: "parameter", name: "W", max: 120}`, `{type: "expression", expression: "le(W, D)"}`. The file is
+  `<design>.rules.json`, beside the design; `rules_check {select: true}` after each change names every rule
+  that fails, what it found and where, and selects what moved.
 
 ## 5. When an operation fails
 

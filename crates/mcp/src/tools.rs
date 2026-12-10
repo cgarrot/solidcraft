@@ -18,6 +18,8 @@ const MAX_BATCH: usize = 10_000;
 
 /// The largest script file `batch` reads (`path`).
 const MAX_SCRIPT_BYTES: usize = 32 << 20;
+/// The most a rules file holds (`rules_check`, `rules_add`).
+pub(crate) const RULES_BYTES: usize = 1 << 20;
 /// Largest image returned by `screenshot`.
 const MAX_IMAGE_BYTES: usize = 32 << 20;
 /// Relative tolerance on an expected volume (`expect.tol`) when the call gives none.
@@ -712,6 +714,41 @@ pub fn tool_definitions_with(opts: Options) -> Vec<Value> {
             ),
             Effect::Edits,
         ),
+        tool(
+            "rules_check",
+            "Check the design rules",
+            "Check the design against the person's rules, written once in a JSON file beside the design (`<design>.rules.json`) or at `path`: \
+             {version: 1, rules: [{id, what, check: {type, …}}]}. Each rule is answered by the design as it is now: `extent` (a body's or the whole \
+             design's size on an axis, between `min` and `max`), `positions` (the items of a named selection where they were recorded, within `tolerance`), \
+             `count` (how many items a named selection holds), `clearance` (the distance between two bodies or two named selections of bodies), `volume`, \
+             `parameter` (a parameter's value between `min` and `max`), `expression` (true when it gives 1). The reply names each rule that fails, what it \
+             found and where; with `select`, what is out of place is selected for a screenshot. A file that is not there yet is not an error.",
+            object(
+                json!({
+                    "path": string("The rules file (default: beside the open design, <design>.rules.json)"),
+                    "select": {"type": "boolean", "description": "Select the items a failed rule names, for a screenshot (default false)"},
+                }),
+                &[],
+            ),
+            Effect::ReadOnly,
+        ),
+        tool(
+            "rules_add",
+            "Add design rules",
+            "Add rules to the design's rules file (beside the design, or at `path`), replacing any of the same `id`: `rule` (one) or `rules` (a list), each \
+             {id, what, check} as `rules_check` reads. A `positions` rule given without `expect` takes its expected positions from the design as it is now: \
+             the way to say once « keep these holes where they are » (keep the things with `named_selection.save`, then \
+             rules_add {rule: {id, what, check: {type: \"positions\", selection: \"<name>\"}}}). Writes or changes that one file, inside the folders this agent may use.",
+            object(
+                json!({
+                    "rule": {"type": "object", "description": "One rule: {id, what, check}", "additionalProperties": true},
+                    "rules": {"type": "array", "items": {"type": "object", "additionalProperties": true}, "description": "Several rules at once"},
+                    "path": string("The rules file (default: beside the open design)"),
+                }),
+                &[],
+            ),
+            Effect::Files,
+        ),
         tool("undo", "Undo", "Undo the last change to the design.", object(json!({}), &[]), Effect::Edits),
         tool("redo", "Redo", "Redo the last undone change.", object(json!({}), &[]), Effect::Edits),
         tool(
@@ -925,7 +962,7 @@ const BODIES_ARG: &str = "true (default): every body as `measure` says; \"names\
 
 /// A tool result: content blocks plus the error flag. JSON is pretty-printed, or compact with
 /// compact output.
-fn text_result(v: &Value, is_error: bool, opts: Options) -> Value {
+pub(crate) fn text_result(v: &Value, is_error: bool, opts: Options) -> Value {
     let text = match v {
         Value::String(s) => s.clone(),
         v => opts.json_text(v),
@@ -1146,6 +1183,8 @@ fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value, a: &Map<String
         "screenshot" => return screenshot(b, a),
         "compare_picture" => return compare_picture(b, a, opts),
         "variant_views" => return variant_views(b, a, opts),
+        "rules_check" => return crate::rules::rules_check(b, a, opts),
+        "rules_add" => return crate::rules::rules_add(b, a, opts),
         "batch" => return batch(b, a, opts, ctx),
         "check_parameters" => return check_parameters(b, a, opts),
         "execute" => return execute(b, a, opts),
@@ -1461,7 +1500,7 @@ fn with_expectation(b: &mut dyn Backend, reply: Value, expect: Option<Expect>, o
     attach_expectation(reply, expectation, false, opts)
 }
 
-fn exec(b: &mut dyn Backend, command: &str, params: Value) -> Result<Value, String> {
+pub(crate) fn exec(b: &mut dyn Backend, command: &str, params: Value) -> Result<Value, String> {
     b.call("engine.execute", json!({"command": command, "params": params})).map_err(|error| command_error(command, error))
 }
 
