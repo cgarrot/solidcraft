@@ -15,6 +15,7 @@ mod batch_report;
 mod find;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod http;
+mod mesh_probe;
 mod mesh_warnings;
 mod options;
 mod plugin_tools;

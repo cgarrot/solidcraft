@@ -42,6 +42,13 @@ Inspect one feature of each kind, not every copy.
   - Tell the user which reading you used. This matters most when the same request also changes `wall`, because then the two readings give different heights.
 - **New constants** such as a chamfer size go in user parameters, so the user can change them later.
 
+## An imported mesh to rebuild
+A downloaded or scanned part is triangles, not features. Measure it with `mesh_probe` (closed, volume,
+box, the planes its faces lie in, its reach along the axes, a section's loops and outline), try
+`mesh.convert` (the kernel fits the planes and cylinders within a tolerance: often the whole model),
+else `sketch.fit_curves_to_section` on the planes you choose, then extrude, revolve or loft; verify
+volume and silhouettes against the mesh. The method and its traps: `$SKILL/reference/imported-mesh.md`.
+
 ## Verify
 1. **Predict, then measure once.** Send the independent changes in one batch, predict the total volume change, then run `measure` once.
    - A move does not change the volume. To confirm a moved sketch, read its points' world coordinates with `sketch.inspect`. You can also predict the COM shift, `Δcom = V_moved · Δz / V_body`, but only when nothing else in that batch changes the volume.

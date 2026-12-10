@@ -2882,6 +2882,53 @@ fn rules_are_checked_and_learned_beside_the_design() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `mesh_probe`: a mesh body in numbers to rebuild it from — closed or not, box, volume, the planes
+/// its faces lie in, its reach along the axes, a section's outline; and a flag written "true" is read.
+#[test]
+fn a_mesh_body_is_measured_in_numbers_to_rebuild_it_from() {
+    let mut s = server();
+    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("solidcraft-mcp-probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let stl = dir.join("plate.stl");
+    tool(
+        &mut s,
+        "execute",
+        json!({"command": "solid.box", "params": {"length": 40, "width": 30, "height": 20, "corner": [0, 0, 0], "body_name": "B"}}),
+    );
+    tool(&mut s, "execute", json!({"command": "solid.cylinder", "params": {"diameter": 10, "height": 20, "base": [20, 15, 0], "operation": "cut"}}));
+    tool(&mut s, "execute", json!({"command": "file.export", "params": {"path": stl.to_string_lossy(), "format": "stl", "bodies": ["B"]}}));
+    tool(&mut s, "execute", json!({"command": "file.new", "params": {}}));
+    let r = tool(&mut s, "execute", json!({"command": "file.insert_mesh", "params": {"path": stl.to_string_lossy()}}));
+    assert_eq!(r["created_bodies"], json!(["plate"]), "{r}");
+
+    let r = tool(&mut s, "mesh_probe", json!({"stations": 4, "sections": [{"axis": "z", "at": 10}, {"axis": "x", "at": 45}]}));
+    assert_eq!((r["closed"].clone(), r["bbox"]["size"].clone()), (json!(true), json!([40.0, 30.0, 20.0])), "{r}");
+    let volume = r["volume_mm3"].as_f64().unwrap();
+    assert!((volume - 22431.26).abs() < 40.0, "box minus the Ø10 hole: {volume}");
+    let tilts: Vec<f64> = r["face_directions"].as_array().unwrap().iter().map(|d| d["tilt_from_horizontal_deg"].as_f64().unwrap()).collect();
+    assert!(tilts.contains(&0.0) && tilts.contains(&90.0), "flat top and upright sides: {tilts:?}");
+    // Four stations along z: the lower ones are the full plate, the top one too (the hole is inside).
+    let z = r["along_axes"].as_array().unwrap().iter().find(|a| a["axis"] == "z").unwrap();
+    let stations = z["stations"].as_array().unwrap();
+    assert_eq!(stations.len(), 4);
+    assert_eq!(stations[0]["x"], json!([0.0, 40.0]), "{stations:?}");
+    assert_eq!(stations[3]["y"], json!([0.0, 30.0]), "{stations:?}");
+    // A section through the hole has two loops, and its first ray (towards -x) meets the hole at
+    // radius 5 then material out to the wall at 20; one outside the body is empty.
+    let sections = r["sections"].as_array().unwrap();
+    assert_eq!(sections[0]["loops"], json!(2), "{}", sections[0]);
+    let ray = &sections[0]["rays_mm"][0];
+    let span = ray.as_array().unwrap().first().unwrap();
+    assert!((span[0].as_f64().unwrap() - 5.0).abs() < 0.1 && span[1] == json!(20.0), "hole then material: {ray}");
+    assert_eq!(sections[1]["empty"], json!(true), "{}", sections[1]);
+
+    // Flags written as words are read as booleans (the first error class of the session reviews).
+    let r = raw_tool(&mut s, "inspect_design", json!({"measure": "false", "sketches": "false", "timeline": "true", "bodies": "false"}));
+    assert!(r["result"]["isError"].is_null(), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn pictures_side_by_side_keep_their_size_with_a_gap() {
     use image::ImageEncoder as _;

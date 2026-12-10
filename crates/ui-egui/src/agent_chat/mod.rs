@@ -4390,6 +4390,7 @@ fn pump_tools_for(
         // The agent's own mode (#19571): in plan mode nothing in the design changes; after a plan
         // approved with "manually approve edits", each change asks.
         let (plans_only, edits_ask) = (chat.plans_only(), chat.edits_ask());
+        let own_tab = chat.target_tab();
         let Some(turn) = chat.turn.as_mut() else {
             refuse(req, "the agent chat has no message in progress".into());
             continue;
@@ -4464,15 +4465,26 @@ fn pump_tools_for(
             gate::Verdict::Run { change } => {
                 // A request that names another open tab (`document`) reads it there: a message
                 // changes only the design it began on, and a picture needs its design on screen.
-                if let Some(selector) = req.params.get("document").filter(|v| !v.is_null()).cloned() {
+                // A command about the tabs rather than a design (listing, showing one) goes its own way.
+                let global = req.method == "engine.execute"
+                    && req.params.get("command").and_then(Value::as_str).and_then(solidcraft_engine::find_command).is_some_and(|spec| {
+                        matches!(spec.id, "document.list" | "document.activate" | "doc.open" | "file.new" | "view.next_tab" | "view.previous_tab")
+                    });
+                let resolved = req.params.get("document").filter(|v| !v.is_null()).map(|selector| crate::documents::resolve_open_tab(tabs, selector));
+                // The design this message works on, named by its tab: an ordinary request.
+                let own = matches!(resolved, Some(Ok(tab)) if Some(tab) == own_tab);
+                if let Some(resolved) = resolved.filter(|_| !global && !own) {
                     let shown = req.method.starts_with("ui.");
-                    match (crate::documents::resolve_open_tab(tabs, &selector), shown || change) {
+                    match (resolved, shown || change) {
                         (Ok(tab), false) => {
                             crate::documents::strip_document_param(&req.method, &mut req.params);
                             foreign.push((tab, req));
                         }
                         (Ok(_), true) if shown => {
-                            let error = format!("`{}` shows the design on screen: it cannot name another tab", req.method);
+                            let error = format!(
+                                "`{}` shows the design on screen: it cannot name another tab (the person shows that tab; a mesh of that tab is measured with a request's `document`)",
+                                req.method
+                            );
                             refuse(req, error);
                         }
                         (Ok(_), true) => refuse(
@@ -4484,6 +4496,9 @@ fn pump_tools_for(
                         (Err(e), _) => refuse(req, e),
                     }
                     continue;
+                }
+                if own || global {
+                    crate::documents::strip_document_param(&req.method, &mut req.params);
                 }
                 if change {
                     if turn.changes >= limit {

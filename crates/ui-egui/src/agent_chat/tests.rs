@@ -1074,6 +1074,17 @@ fn a_chat_reads_another_open_tab_without_changing_it() {
     frame(&mut app);
     let r = none.recv_timeout(wait).unwrap();
     assert!(r["error"].as_str().is_some_and(|e| e.contains("no open design matches")), "{r}");
+
+    // Showing a tab stays the person's (the app refuses it from the chat, naming the tab), and the
+    // message's own tab named by `document` is an ordinary request.
+    let own_id = app.session.document_id.clone();
+    let activate = ask(&tx, "engine.execute", json!({"command": "document.activate", "params": {"document_id": other_id}, "document": other_id}));
+    frame(&mut app);
+    let r = activate.recv_timeout(wait).unwrap();
+    assert!(r["error"].as_str().is_some_and(|e| e.contains("already open in another tab")), "the app keeps tab switching to the person: {r}");
+    let own = ask(&tx, "document.revision", json!({"document": own_id}));
+    frame(&mut app);
+    assert_eq!(own.recv_timeout(wait).unwrap()["ok"], true, "the message's own tab named by `document` is an ordinary request");
     end_turn(&mut app);
 }
 

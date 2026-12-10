@@ -715,6 +715,24 @@ pub fn tool_definitions_with(opts: Options) -> Vec<Value> {
             Effect::Edits,
         ),
         tool(
+            "mesh_probe",
+            "Measure a mesh body",
+            "What an imported or scanned mesh body is, in numbers to rebuild it from (read-only): closed or not, volume, box, centre, the planes its \
+             faces lie in with their share of the area and tilt from horizontal (a 40° slope shows as tilt 40), the sharp edges, how far it reaches along \
+             each axis station by station, and — where `sections` asks — a cross-section's box, its loops (a hole is a loop) and its radial outline. \
+             `body` defaults to the design's only body; `document` names another open tab.",
+            object(
+                json!({
+                    "body": string("The mesh body (default: the design's only body)"),
+                    "stations": {"type": "integer", "description": "Stations along each axis for the reach table (default 8, at most 24)"},
+                    "sections": {"type": "array", "items": {"type": "object", "properties": {"axis": {"type": "string", "enum": ["x", "y", "z"]}, "at": {"type": "number"}}, "required": ["axis", "at"], "additionalProperties": false}, "description": "Cross-sections to outline: [{axis, at}] (at most 12)"},
+                    "document": string("The tab: its `document` id, path or name from `documents` (default: the active tab)"),
+                }),
+                &[],
+            ),
+            Effect::ReadOnly,
+        ),
+        tool(
             "rules_check",
             "Check the design rules",
             "Check the design against the person's rules, written once in a JSON file beside the design (`<design>.rules.json`) or at `path`: \
@@ -1174,7 +1192,71 @@ pub fn call_tool_with_context(b: &mut dyn Backend, name: &str, args: &Value, opt
     call_tool_inner(b, name, args, a, opts, ctx)
 }
 
+/// Arguments whose flags were given as the words "true" and "false": read as booleans. A model
+/// writes `{"timeline": "true"}` for `inspect_design` as readily as `true`, and the refusal was the
+/// first error class of every session review.
+const FLAG_KEYS: &[&str] = &[
+    "measure",
+    "sketches",
+    "timeline",
+    "bodies",
+    "joints",
+    "verbose",
+    "dry_run",
+    "rollback",
+    "report",
+    "timings",
+    "profile",
+    "coalesce_parameters",
+    "overwrite",
+    "select",
+    "learn",
+    "all",
+    "add",
+    "fit",
+    "hatch",
+    "flip",
+    "clear",
+    "suppress",
+    "through",
+    "lay_on_print_faces",
+    "grid",
+    "axes",
+    "force",
+    "new_tab",
+    "ask",
+    "names_only",
+    "summary",
+    "exact_numbers",
+    "place_meshes",
+    "physics",
+    "images",
+    "mimic",
+    "render_setup",
+    "repair",
+];
+fn coerce_flags(a: &Map<String, Value>) -> Map<String, Value> {
+    if !a.iter().any(|(k, v)| v.is_string() && FLAG_KEYS.contains(&k.as_str())) {
+        return a.clone();
+    }
+    let mut out = a.clone();
+    for key in FLAG_KEYS {
+        match out.get(*key).and_then(Value::as_str) {
+            Some("true") => {
+                out.insert((*key).to_string(), json!(true));
+            }
+            Some("false") => {
+                out.insert((*key).to_string(), json!(false));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value, a: &Map<String, Value>, opts: Options, ctx: &CallContext) -> Value {
+    let coerced = coerce_flags(a);
+    let a = &coerced;
     let r = match name {
         _ if crate::plugin_tools::is_plugin_tool(name) => match args.as_object() {
             Some(args) => crate::plugin_tools::call(b, name, args),
@@ -1184,6 +1266,7 @@ fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value, a: &Map<String
         "compare_picture" => return compare_picture(b, a, opts),
         "variant_views" => return variant_views(b, a, opts),
         "rules_check" => return crate::rules::rules_check(b, a, opts),
+        "mesh_probe" => return crate::mesh_probe::mesh_probe(b, a, opts),
         "rules_add" => return crate::rules::rules_add(b, a, opts),
         "batch" => return batch(b, a, opts, ctx),
         "check_parameters" => return check_parameters(b, a, opts),
