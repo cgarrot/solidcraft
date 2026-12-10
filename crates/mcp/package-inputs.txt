@@ -1,6 +1,8 @@
 skills/solidcraft-checking/SKILL.md
 skills/solidcraft-checking/reference/porting.md
+skills/solidcraft-checking/reference/variants.md
 skills/solidcraft-editing/SKILL.md
+skills/solidcraft-editing/reference/imported-mesh.md
 skills/solidcraft-mechanisms/SKILL.md
 skills/solidcraft-mechanisms/reference.md
 skills/solidcraft-modeling/SKILL.md

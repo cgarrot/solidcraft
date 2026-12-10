@@ -61,6 +61,48 @@ fn type_matches(t: &str, v: &Value) -> bool {
     }
 }
 
+/// The types a property of the schema lists: `"type"`, each `anyOf` branch, or a list of types.
+fn types_of(prop: &Value) -> Vec<&str> {
+    match &prop["type"] {
+        Value::String(t) => vec![t.as_str()],
+        Value::Array(ts) => ts.iter().filter_map(Value::as_str).collect(),
+        _ => prop["anyOf"].as_array().map(|alts| alts.iter().filter_map(|alt| alt["type"].as_str()).collect()).unwrap_or_default(),
+    }
+}
+
+/// What a model writes for an argument the schema types otherwise, read as what the schema means:
+/// the words "true" and "false" for a boolean, digits for a number or an integer. A model writes
+/// `{"timeline": "true"}` as readily as `true`, and the refusal was the first error class of the
+/// session reviews. Anything else is left as it came, for [`check_arguments`] to refuse with the
+/// schema's own words.
+pub fn read_as_schema(defs: &[Value], name: &str, args: &Value) -> Value {
+    let Some(def) = defs.iter().find(|d| d["name"] == name) else { return args.clone() };
+    let Some(a) = args.as_object() else { return args.clone() };
+    let props = def["inputSchema"]["properties"].as_object();
+    let mut out = a.clone();
+    for (k, v) in a {
+        let Some(word) = v.as_str().map(str::trim) else { continue };
+        let Some(types) = props.map(|p| types_of(p.get(k).unwrap_or(&Value::Null))) else { continue };
+        let read = if types.contains(&"boolean") {
+            match word.to_ascii_lowercase().as_str() {
+                "true" => Some(json!(true)),
+                "false" => Some(json!(false)),
+                _ => None,
+            }
+        } else if types.contains(&"integer") {
+            word.parse::<i64>().ok().map(Value::from)
+        } else if types.contains(&"number") {
+            word.parse::<f64>().ok().filter(|n| n.is_finite()).map(Value::from)
+        } else {
+            None
+        };
+        if let Some(read) = read {
+            out.insert(k.clone(), read);
+        }
+    }
+    Value::Object(out)
+}
+
 /// Check `args` against tool `name`'s input schema as `defs` list it (top level): unknown tool,
 /// missing required arguments, unknown arguments, type and enum mismatches.
 pub fn check_arguments(defs: &[Value], name: &str, args: &Value) -> Result<(), String> {

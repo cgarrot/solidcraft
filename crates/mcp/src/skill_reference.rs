@@ -14,11 +14,18 @@ const SKILLS: &[Skill] = &[
         files: &[
             ("SKILL.md", include_str!(concat!(env!("OUT_DIR"), "/package-inputs/skills/solidcraft-checking/SKILL.md"))),
             ("reference/porting.md", include_str!(concat!(env!("OUT_DIR"), "/package-inputs/skills/solidcraft-checking/reference/porting.md"))),
+            ("reference/variants.md", include_str!(concat!(env!("OUT_DIR"), "/package-inputs/skills/solidcraft-checking/reference/variants.md"))),
         ],
     },
     Skill {
         name: "solidcraft-editing",
-        files: &[("SKILL.md", include_str!(concat!(env!("OUT_DIR"), "/package-inputs/skills/solidcraft-editing/SKILL.md")))],
+        files: &[
+            ("SKILL.md", include_str!(concat!(env!("OUT_DIR"), "/package-inputs/skills/solidcraft-editing/SKILL.md"))),
+            (
+                "reference/imported-mesh.md",
+                include_str!(concat!(env!("OUT_DIR"), "/package-inputs/skills/solidcraft-editing/reference/imported-mesh.md")),
+            ),
+        ],
     },
     Skill {
         name: "solidcraft-mechanisms",

@@ -23,7 +23,13 @@ impl Tools for Echo {
         self.log.push("list".into());
         vec![
             tool("echo", "Echo", "Say `text` back.", object(json!({"text": string("What to say")}), &["text"]), Effect::ReadOnly),
-            tool("level", "Level", "Set the level.", object(json!({"level": {"type": "string", "enum": ["low", "high"]}}), &[]), Effect::Edits),
+            tool(
+                "level",
+                "Level",
+                "Set the level.",
+                object(json!({"level": {"type": "string", "enum": ["low", "high"]}, "loud": {"type": "boolean"}, "times": {"type": "integer"}}), &[]),
+                Effect::Edits,
+            ),
         ]
     }
     fn call(&mut self, name: &str, args: &Value) -> Value {
@@ -90,6 +96,23 @@ fn arguments_break_the_schema_before_the_tool_runs() {
     assert!(s.tools().calls.is_empty());
     let defs = s.tools().list();
     assert!(check_arguments(&defs, "echo", &json!({"text": "a"})).is_ok());
+}
+
+/// A model writes a flag as the word "true" and a count as digits: read as the schema types them,
+/// the tool gets the boolean and the integer, and a word that is neither is still refused.
+#[test]
+fn words_are_read_as_the_type_the_schema_gives() {
+    let (mut s, replies) = serve(&[
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "level", "arguments": {"level": "high", "loud": "False", "times": " 3 "}}}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "level", "arguments": {"loud": "maybe"}}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "level", "arguments": {"times": "three"}}}),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "level", "arguments": {"level": "HIGH"}}}),
+    ]);
+    assert!(replies[0]["error"].is_null(), "{replies:?}");
+    assert_eq!(s.tools().calls, vec![json!({"name": "level", "args": {"level": "high", "loud": false, "times": 3}})]);
+    assert_eq!(replies[1]["error"]["message"], r#"level: argument `loud` must be of type "boolean""#);
+    assert_eq!(replies[2]["error"]["message"], r#"level: argument `times` must be of type "integer""#);
+    assert_eq!(replies[3]["error"]["message"], "level: `level` must be one of [\"low\",\"high\"]");
 }
 
 /// Hostile framing: oversized lines, bad UTF-8 and bad JSON are answered and the server goes on.

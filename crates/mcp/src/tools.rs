@@ -1192,71 +1192,7 @@ pub fn call_tool_with_context(b: &mut dyn Backend, name: &str, args: &Value, opt
     call_tool_inner(b, name, args, a, opts, ctx)
 }
 
-/// Arguments whose flags were given as the words "true" and "false": read as booleans. A model
-/// writes `{"timeline": "true"}` for `inspect_design` as readily as `true`, and the refusal was the
-/// first error class of every session review.
-const FLAG_KEYS: &[&str] = &[
-    "measure",
-    "sketches",
-    "timeline",
-    "bodies",
-    "joints",
-    "verbose",
-    "dry_run",
-    "rollback",
-    "report",
-    "timings",
-    "profile",
-    "coalesce_parameters",
-    "overwrite",
-    "select",
-    "learn",
-    "all",
-    "add",
-    "fit",
-    "hatch",
-    "flip",
-    "clear",
-    "suppress",
-    "through",
-    "lay_on_print_faces",
-    "grid",
-    "axes",
-    "force",
-    "new_tab",
-    "ask",
-    "names_only",
-    "summary",
-    "exact_numbers",
-    "place_meshes",
-    "physics",
-    "images",
-    "mimic",
-    "render_setup",
-    "repair",
-];
-fn coerce_flags(a: &Map<String, Value>) -> Map<String, Value> {
-    if !a.iter().any(|(k, v)| v.is_string() && FLAG_KEYS.contains(&k.as_str())) {
-        return a.clone();
-    }
-    let mut out = a.clone();
-    for key in FLAG_KEYS {
-        match out.get(*key).and_then(Value::as_str) {
-            Some("true") => {
-                out.insert((*key).to_string(), json!(true));
-            }
-            Some("false") => {
-                out.insert((*key).to_string(), json!(false));
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 fn call_tool_inner(b: &mut dyn Backend, name: &str, args: &Value, a: &Map<String, Value>, opts: Options, ctx: &CallContext) -> Value {
-    let coerced = coerce_flags(a);
-    let a = &coerced;
     let r = match name {
         _ if crate::plugin_tools::is_plugin_tool(name) => match args.as_object() {
             Some(args) => crate::plugin_tools::call(b, name, args),

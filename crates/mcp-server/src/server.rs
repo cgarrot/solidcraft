@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Value, json};
 
 use crate::content::Contents;
-use crate::schema::{check_arguments, check_prompt_arguments};
+use crate::schema::{check_arguments, check_prompt_arguments, read_as_schema};
 
 /// The newest protocol revision we speak; offered when the client asks for one we don't know.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -500,6 +500,7 @@ impl<T: Tools> Server<T> {
                     Some(a) => a.clone(),
                 };
                 let definition = self.tools.definition(name);
+                let args = read_as_schema(definition.as_slice(), name, &args);
                 check_arguments(definition.as_slice(), name, &args).map_err(|e| (INVALID_PARAMS, e))?;
                 let progress =
                     progress_token(params).and_then(|token| self.notifier.as_ref().and_then(|emit| ProgressReporter::new(token, Arc::clone(emit))));

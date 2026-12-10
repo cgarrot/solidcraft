@@ -26,6 +26,7 @@ pub use http::HttpStop;
 pub use schema::Effect;
 pub use schema::check_arguments;
 pub use schema::object;
+pub use schema::read_as_schema;
 pub use schema::string;
 pub use schema::tool;
 pub use server::Cancelled;
