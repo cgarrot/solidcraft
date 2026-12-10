@@ -2867,6 +2867,9 @@ fn rules_are_checked_and_learned_beside_the_design() {
         json!({"rule": {"id": "far", "what": "A body that is not there", "check": {"type": "volume", "body": "Nope", "min": 1}}}),
     );
     assert_eq!(r["rules"], json!(6), "{r}");
+    // A rule written flat means the same rule, and holds.
+    let r = tool(&mut s, "rules_add", json!({"rule": {"id": "flat", "what": "At most 20 bodies", "check": "count", "of": "bodies", "max": 20}}));
+    assert_eq!(r["rules"], json!(7), "{r}");
     // Back as it was, the rules that could be checked hold; the one that could not says why.
     for _ in 0..2 {
         tool(&mut s, "execute", json!({"command": "edit.undo", "params": {}}));

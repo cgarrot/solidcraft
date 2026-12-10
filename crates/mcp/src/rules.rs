@@ -405,6 +405,22 @@ pub(crate) fn rules_add(b: &mut dyn Backend, args: &serde_json::Map<String, Valu
     let all = selections(b);
     let mut learned = Vec::new();
     for mut rule in given {
+        // A rule written flat (`{"id": "width", "check": "extent", "max": 120}`) is read as the
+        // rule it means: `{"id": "width", "check": {"type": "extent", "max": 120}}`.
+        if let Some(kind) = rule.get("check").and_then(Value::as_str).map(str::to_owned) {
+            let mut whole = serde_json::Map::new();
+            let mut check = serde_json::Map::new();
+            check.insert("type".into(), json!(kind));
+            for (key, value) in rule.as_object().cloned().unwrap_or_default() {
+                if matches!(key.as_str(), "id" | "what") {
+                    whole.insert(key, value);
+                } else if key != "check" {
+                    check.insert(key, value);
+                }
+            }
+            whole.insert("check".into(), Value::Object(check));
+            rule = Value::Object(whole);
+        }
         let id = rule
             .get("id")
             .and_then(Value::as_str)
@@ -417,7 +433,14 @@ pub(crate) fn rules_add(b: &mut dyn Backend, args: &serde_json::Map<String, Valu
             Err(e) => return text_result(&Value::String(e), true, opts),
         };
         if !rule.get("check").is_some_and(Value::is_object) {
-            return text_result(&Value::String(format!("rules_add: rule `{id}` needs `check`")), true, opts);
+            return text_result(
+                &Value::String(format!(
+                    "rules_add: rule `{id}` needs `check`, an object: {{\"type\": \"extent\", \"max\": [120, 80, 30]}} (types: {})",
+                    KINDS.join(", ")
+                )),
+                true,
+                opts,
+            );
         }
         let kind = rule.pointer("/check/type").and_then(Value::as_str).unwrap_or("").to_string();
         if !KINDS.contains(&kind.as_str()) {
