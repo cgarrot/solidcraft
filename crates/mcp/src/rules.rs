@@ -215,6 +215,21 @@ fn check_rule(b: &mut dyn Backend, rule: &Value, all: &BTreeMap<String, Vec<Valu
                 });
             }
             let size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+            // `min` or `max` as three numbers holds each axis: the first axis out of range is named.
+            let limit = |k: &str, i: usize| check.get(k).and_then(Value::as_array).and_then(|a| a.get(i)).and_then(Value::as_f64);
+            if (0..3).any(|i| limit("min", i).is_some() || limit("max", i).is_some()) {
+                let out: Vec<usize> = (0..3)
+                    .filter(|&i| !(limit("min", i).is_none_or(|m| size[i] >= m - 1e-6) && limit("max", i).is_none_or(|m| size[i] <= m + 1e-6)))
+                    .collect();
+                let worst = out.first().copied().unwrap_or(0);
+                return Ok(Found {
+                    ok: out.is_empty(),
+                    found: json!({"mm": round3(size[worst]), "axis": AXES[worst], "size": size.iter().map(|x| json!(round3(*x))).collect::<Vec<_>>(), "out_of_range": out.iter().map(|&i| json!(AXES[i])).collect::<Vec<_>>()}),
+                    expected: json!({"min": check.get("min"), "max": check.get("max")}),
+                    where_: json!({"bodies": names}),
+                    picks: Vec::new(),
+                });
+            }
             let (found, worst) = match axis {
                 "x" => (size[0], 0),
                 "y" => (size[1], 1),

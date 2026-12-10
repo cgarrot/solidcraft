@@ -75,7 +75,9 @@ it; `check_parameters` checks parameter values and puts the design back.
   {type: "positions", selection: "Bolt holes"}}}` (the positions are taken from the design as it is now), and
   `rules_add` for the others: `{type: "extent", axis: "x", max: 120}`, `{type: "clearance", a: "Bearing
   seat", b: "Shaft", min: 0, max: 0.1}`, `{type: "count", selection: "Bolt holes", expect: 4}`,
-  `{type: "parameter", name: "W", max: 120}`, `{type: "expression", expression: "le(W, D)"}`. The file is
+  `{type: "extent", max: [120, 80, 30]}` holds each axis of the whole design, `{type: "parameter", name: "W",
+  max: 120}`, `{type: "expression", expression: "le(W, D)"}`. A rule written flat (`{id: "width", what: "…",
+  check: "extent", max: 120}`) is read as the rule it means. The file is
   `<design>.rules.json`, beside the design; `rules_check {select: true}` after each change names every rule
   that fails, what it found and where, and selects what moved.
 

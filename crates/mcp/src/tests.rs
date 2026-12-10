@@ -2945,6 +2945,31 @@ fn a_mesh_body_is_measured_in_numbers_to_rebuild_it_from() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An extent rule whose `max` is three numbers holds each axis of the whole design: the axis out of
+/// range is named, and one that fits holds.
+#[test]
+fn an_extent_rule_with_three_numbers_holds_each_axis() {
+    let mut s = server();
+    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("solidcraft-mcp-rules-axes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("plate.sc");
+    tool(&mut s, "execute", json!({"command": "solid.box", "params": {"length": 40, "width": 30, "height": 20, "body_name": "B"}}));
+    tool(&mut s, "execute", json!({"command": "file.save_as", "params": {"path": path.to_string_lossy(), "overwrite": true}}));
+    let r = tool(&mut s, "rules_add", json!({"rule": {"id": "shelf", "what": "Fits the shelf", "check": {"type": "extent", "max": [35, 60, 60]}}}));
+    assert_eq!(r["rules"], json!(1), "{r}");
+    let r = raw_tool(&mut s, "rules_check", json!({}));
+    let body: Value = serde_json::from_str(r["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(r["result"]["isError"], json!(true), "{body}");
+    assert_eq!(body["violated"][0]["found"]["axis"], json!("x"), "{body}");
+    assert_eq!(body["violated"][0]["found"]["size"], json!([40.0, 30.0, 20.0]), "{body}");
+    assert_eq!(body["violated"][0]["found"]["out_of_range"], json!(["x"]), "{body}");
+    tool(&mut s, "rules_add", json!({"rule": {"id": "shelf", "what": "Fits the shelf", "check": {"type": "extent", "max": [45, 60, 60]}}}));
+    let r = tool(&mut s, "rules_check", json!({}));
+    assert_eq!((r["ok"].clone(), r["checked"].clone()), (json!(true), json!(["shelf"])), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn pictures_side_by_side_keep_their_size_with_a_gap() {
     use image::ImageEncoder as _;
