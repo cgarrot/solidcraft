@@ -37,12 +37,16 @@ pub const MESSAGE_TOOLS: &[&str] = &[
     "execute",
     "find_commands",
     "list_commands",
+    "mesh_probe",
     "pending",
     "preferences",
     "quit_app",
+    "rules_add",
+    "rules_check",
     "running",
     "screenshot",
     "skill_reference",
+    "variant_views",
     "version",
 ];
 

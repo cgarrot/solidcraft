@@ -1,0 +1,56 @@
+{
+  "ar": {
+    "ui.agent_tool.mesh_probe": "قياس شبكة",
+    "ui.agent_tool.rules_add": "إضافة قاعدة",
+    "ui.agent_tool.rules_check": "فحص القواعد",
+    "ui.agent_tool.variant_views": "عرض المتغيرات"
+  },
+  "de": {
+    "ui.agent_tool.mesh_probe": "Ein Polygonnetz vermessen",
+    "ui.agent_tool.rules_add": "Regel hinzufügen",
+    "ui.agent_tool.rules_check": "Regeln prüfen",
+    "ui.agent_tool.variant_views": "Varianten anzeigen"
+  },
+  "en": {
+    "ui.agent_tool.mesh_probe": "Measure a mesh",
+    "ui.agent_tool.rules_add": "Add a rule",
+    "ui.agent_tool.rules_check": "Check the rules",
+    "ui.agent_tool.variant_views": "Show variants"
+  },
+  "fr": {
+    "ui.agent_tool.mesh_probe": "Mesurer un maillage",
+    "ui.agent_tool.rules_add": "Ajouter une règle",
+    "ui.agent_tool.rules_check": "Vérifier les règles",
+    "ui.agent_tool.variant_views": "Montrer des variantes"
+  },
+  "he": {
+    "ui.agent_tool.mesh_probe": "מדידת רשת",
+    "ui.agent_tool.rules_add": "הוספת כלל",
+    "ui.agent_tool.rules_check": "בדיקת כללים",
+    "ui.agent_tool.variant_views": "הצגת וריאנטים"
+  },
+  "ja": {
+    "ui.agent_tool.mesh_probe": "メッシュを測る",
+    "ui.agent_tool.rules_add": "ルールを追加",
+    "ui.agent_tool.rules_check": "ルールを確認",
+    "ui.agent_tool.variant_views": "バリエーションを表示"
+  },
+  "ko": {
+    "ui.agent_tool.mesh_probe": "메시 측정",
+    "ui.agent_tool.rules_add": "규칙 추가",
+    "ui.agent_tool.rules_check": "규칙 확인",
+    "ui.agent_tool.variant_views": "변형 보기"
+  },
+  "vi": {
+    "ui.agent_tool.mesh_probe": "Đo lưới",
+    "ui.agent_tool.rules_add": "Thêm quy tắc",
+    "ui.agent_tool.rules_check": "Kiểm tra quy tắc",
+    "ui.agent_tool.variant_views": "Hiện các biến thể"
+  },
+  "zh": {
+    "ui.agent_tool.mesh_probe": "测量网格",
+    "ui.agent_tool.rules_add": "添加规则",
+    "ui.agent_tool.rules_check": "检查规则",
+    "ui.agent_tool.variant_views": "显示变体"
+  }
+}

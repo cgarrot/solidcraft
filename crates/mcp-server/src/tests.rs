@@ -98,18 +98,18 @@ fn arguments_break_the_schema_before_the_tool_runs() {
     assert!(check_arguments(&defs, "echo", &json!({"text": "a"})).is_ok());
 }
 
-/// A model writes a flag as the word "true" and a count as digits: read as the schema types them,
-/// the tool gets the boolean and the integer, and a word that is neither is still refused.
+/// A model writes a flag as the word "true": read as the boolean it means, the tool gets the
+/// boolean. A word that is neither, and a count written in digits, are still refused.
 #[test]
 fn words_are_read_as_the_type_the_schema_gives() {
     let (mut s, replies) = serve(&[
-        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "level", "arguments": {"level": "high", "loud": "False", "times": " 3 "}}}),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "level", "arguments": {"level": "high", "loud": "False"}}}),
         json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "level", "arguments": {"loud": "maybe"}}}),
-        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "level", "arguments": {"times": "three"}}}),
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "level", "arguments": {"times": " 3 "}}}),
         json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "level", "arguments": {"level": "HIGH"}}}),
     ]);
     assert!(replies[0]["error"].is_null(), "{replies:?}");
-    assert_eq!(s.tools().calls, vec![json!({"name": "level", "args": {"level": "high", "loud": false, "times": 3}})]);
+    assert_eq!(s.tools().calls, vec![json!({"name": "level", "args": {"level": "high", "loud": false}})]);
     assert_eq!(replies[1]["error"]["message"], r#"level: argument `loud` must be of type "boolean""#);
     assert_eq!(replies[2]["error"]["message"], r#"level: argument `times` must be of type "integer""#);
     assert_eq!(replies[3]["error"]["message"], "level: `level` must be one of [\"low\",\"high\"]");
@@ -187,6 +187,26 @@ fn a_response_we_never_asked_for_is_ignored() {
     assert_eq!(r, json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "message must be an object"}}));
     assert_eq!(s.handle_line("   "), None);
     assert!(s.tools().log.is_empty());
+}
+
+/// A request's id is a string or an integer (MCP: never null). One with any other id is refused
+/// as an invalid request, with a null id as JSON-RPC answers an id it cannot read, and nothing
+/// runs: the client could not tell which request the reply belongs to, nor cancel it.
+#[test]
+fn a_request_whose_id_is_not_a_string_or_an_integer_is_refused_unrun() {
+    let mut s = Server::new(info(), Echo::default());
+    let refused = json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32600, "message": "`id` must be a string or an integer"}});
+    for id in [json!(null), json!(1.5), json!(true), json!({"n": 1}), json!([1])] {
+        let call = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "echo", "arguments": {"text": "hi"}}});
+        assert_eq!(reply(&mut s, &call), Some(refused.clone()), "id {id}");
+        let batch = json!([call, ping(7)]);
+        assert_eq!(reply(&mut s, &batch), Some(json!([refused, {"jsonrpc": "2.0", "id": 7, "result": {}}])), "id {id} in a batch");
+    }
+    assert!(s.tools().calls.is_empty(), "{:?}", s.tools().calls);
+    for id in [json!("a-1"), json!(0), json!(-3), json!(u64::MAX)] {
+        let r = reply(&mut s, &json!({"jsonrpc": "2.0", "id": id, "method": "ping"})).unwrap();
+        assert_eq!(r, json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+    }
 }
 
 /// A version we speak is echoed; one we don't, or none, gets ours.

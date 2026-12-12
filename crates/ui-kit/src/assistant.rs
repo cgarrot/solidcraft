@@ -316,9 +316,9 @@ fn composer_edit<'a>(
         .id(id)
         .frame(egui::Frame::NONE)
         .background_color(egui::Color32::TRANSPARENT)
-        .desired_rows(2)
+        .desired_rows(1)
         .desired_width(f32::INFINITY)
-        .min_size(vec2(0.0, t.control_height + t.space_8));
+        .min_size(vec2(0.0, t.control_height + t.space_2));
     edit = match layouter {
         Some(layouter) => edit.layouter(layouter),
         None => edit.font(egui::FontId::proportional(t.font_label)),
@@ -368,11 +368,10 @@ pub fn assistant_actions<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> Inne
     )
 }
 
-/// Bottom corners follow the window; the top meets the footer rule square.
+/// All four corners follow the window radius cleanly.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 fn composer_corners(t: &Tokens) -> egui::CornerRadius {
-    let r = t.radius_xl.saturating_sub(1);
-    egui::CornerRadius { nw: 0, ne: 0, sw: r, se: r }
+    egui::CornerRadius::same(t.radius_xl.saturating_sub(1))
 }
 
 /// Composer's rounded field surface with an accent border only while focused.
@@ -385,13 +384,40 @@ pub fn assistant_composer<R>(ui: &mut Ui, focused: bool, add: impl FnOnce(&mut U
             .fill(t.control_fill)
             .stroke(if focused { egui::Stroke::new(1.0, t.form_primary) } else { t.control_border_stroke(t.control_border) })
             .corner_radius(composer_corners(&t))
-            .inner_margin(egui::Margin::symmetric(t.space_10 as i8, t.space_8 as i8)),
+            .inner_margin(egui::Margin::symmetric(t.space_8 as i8, t.space_6 as i8)),
         |ui| {
             ui.set_min_width(ui.available_width().max(0.0));
             ui.spacing_mut().item_spacing.y = t.space_6;
             add(ui)
         },
     )
+}
+
+/// Circular neutral add-attachment action matching [`assistant_send`]'s diameter.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub fn assistant_add(ui: &mut Ui, enabled: bool, label: &str) -> Response {
+    let t = Tokens::get();
+    ui.add_enabled_ui(enabled, |ui| {
+        let size = t.control_height + t.space_2;
+        let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
+        let fill = if response.hovered() {
+            if t.hover == t.control_fill { t.hover.lerp_to_gamma(t.form_ink, 0.12) } else { t.hover }
+        } else {
+            t.control_fill
+        };
+        ui.painter().circle_filled(rect.center(), size / 2.0, fill);
+        ui.painter().circle_stroke(rect.center(), size / 2.0 - 0.5, t.control_border_stroke(t.control_border));
+        crate::icons::paint_ink(ui.painter(), rect.shrink(t.space_6), "plus", t.text);
+        if response.has_focus() {
+            ui.painter().circle_stroke(rect.center(), size / 2.0 + t.space_2, egui::Stroke::new(1.0, t.form_primary));
+        }
+        if response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), label));
+        response.backing_on_hover_text(label)
+    })
+    .inner
 }
 
 /// Circular primary send or stop action. The caller retains queue and cancellation dispatch.
@@ -415,170 +441,6 @@ pub fn assistant_send(ui: &mut Ui, enabled: bool, busy: bool, label: &str) -> Re
         response.backing_on_hover_text(label)
     })
     .inner
-}
-
-/// The width the kit's button with this label takes, for a row sized around it.
-#[cfg(any(not(target_arch = "wasm32"), test))]
-pub fn assistant_button_width(ui: &Ui, label: &str) -> f32 {
-    crate::metrics::ContentWidth::button(ui, label)
-}
-
-/// The frameless controls of the assistant's toolbars: an icon, and where the words matter a
-/// short text and the kit's chevron. Tokens: control_height, control_radius, space_2/4/6/12,
-/// font_label, form_primary/dim, text.
-#[cfg(any(not(target_arch = "wasm32"), test))]
-struct ToolbarChip<'a> {
-    icon: &'a str,
-    text: Option<&'a str>,
-    ink: egui::Color32,
-}
-
-/// An icon alone fills a square the height of a control; words and a chevron extend it to the
-/// right. Tokens: those of `ToolbarChip`.
-#[cfg(any(not(target_arch = "wasm32"), test))]
-fn toolbar_chip(ui: &mut Ui, chip: ToolbarChip<'_>) -> (egui::Rect, Response) {
-    let t = Tokens::get();
-    let icon = t.control_height - t.space_4 - t.space_2;
-    // Alone, an icon fills a square the height of the toolbar row, like the send action.
-    let mut width = t.control_height + t.space_2;
-    let font = egui::FontId::proportional(t.font_label);
-    let text_width = chip.text.map_or(0.0, |text| ui.painter().layout_no_wrap(text.to_owned(), font.clone(), t.text).size().x);
-    if chip.text.is_some() {
-        width += t.space_4 + text_width + t.space_4 + t.space_12;
-    }
-    let (rect, response) = ui.allocate_exact_size(vec2(width, t.control_height), egui::Sense::click());
-    if response.hovered() {
-        ui.painter().rect_filled(rect, t.control_radius, t.text.gamma_multiply(0.06));
-    }
-    if response.has_focus() {
-        ui.painter().rect_stroke(rect, t.control_radius, egui::Stroke::new(1.5, t.form_primary), egui::StrokeKind::Inside);
-    }
-    let cy = rect.center().y;
-    let mut x = if chip.text.is_some() { rect.left() + t.space_6 } else { rect.left() + (rect.width() - icon) / 2.0 };
-    let icon_rect = || egui::Rect::from_center_size(egui::pos2(x + icon / 2.0, cy), vec2(icon, icon));
-    crate::icons::paint_ink(ui.painter(), icon_rect(), chip.icon, chip.ink);
-    x += icon;
-    if let Some(text) = chip.text {
-        x += t.space_4;
-        ui.painter().text(egui::pos2(x, cy), egui::Align2::LEFT_CENTER, text, font, chip.ink);
-        x += text_width + t.space_4;
-        crate::icons::paint_ink(
-            ui.painter(),
-            egui::Rect::from_center_size(egui::pos2(x + t.space_6, cy), vec2(t.space_12, t.space_12)),
-            "chevron",
-            chip.ink,
-        );
-    }
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    let enabled = ui.is_enabled();
-    let current = chip.text.map(str::to_owned);
-    let label = chip.text.unwrap_or(chip.icon).to_owned();
-    response.widget_info(|| {
-        let mut info = if current.is_some() {
-            egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, label.clone())
-        } else {
-            egui::WidgetInfo::labeled(egui::Role::Button, enabled, label.clone())
-        };
-        info.current_text_value = current.clone();
-        info
-    });
-    (rect, response)
-}
-
-/// A toggle of the composer's toolbar: the icon takes the accent colour when on, stays dim when
-/// off, shows a surface only under the pointer, and carries the number of things it holds in a
-/// badge. Its accessible name is `label`, then ` (n)` when it holds `n` things. Tokens: those of
-/// `ToolbarChip`, space_2, font_small, on_accent, tab_on_fill_dark.
-#[cfg(any(not(target_arch = "wasm32"), test))]
-pub fn assistant_icon_toggle(
-    ui: &mut Ui,
-    id: &str,
-    icon: &str,
-    label: &str,
-    selected: &mut bool,
-    count: usize,
-    enabled: bool,
-    tip: &str,
-    disabled_tip: &str,
-) -> Response {
-    let response = ui.push_id(id, |ui| icon_toggle(ui, icon, label, count, enabled, *selected)).inner;
-    if response.clicked() {
-        *selected = !*selected;
-    }
-    response.clone().backing_on_hover_text(tip).backing_on_disabled_hover_text(disabled_tip)
-}
-
-#[cfg(any(not(target_arch = "wasm32"), test))]
-fn icon_toggle(ui: &mut Ui, icon: &str, label: &str, count: usize, enabled: bool, selected: bool) -> Response {
-    let t = Tokens::get();
-    ui.add_enabled_ui(enabled, |ui| {
-        let size = t.control_height + t.space_2;
-        let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
-        if response.hovered() {
-            ui.painter().rect_filled(rect, t.control_radius, t.text.gamma_multiply(0.06));
-        }
-        if response.has_focus() {
-            ui.painter().rect_stroke(rect, t.control_radius, egui::Stroke::new(1.5, t.form_primary), egui::StrokeKind::Inside);
-        }
-        let ink = if !ui.is_enabled() {
-            t.form_dim.gamma_multiply(0.35)
-        } else if selected {
-            t.form_primary
-        } else {
-            t.form_dim
-        };
-        let side = size - t.space_4 - t.space_2;
-        crate::icons::paint_ink(ui.painter(), egui::Rect::from_center_size(rect.center(), vec2(side, side)), icon, ink);
-        if count > 0 {
-            let r = t.font_small * 0.75;
-            let c = rect.right_top() + vec2(-r * 0.35, r * 0.35);
-            ui.painter().circle_filled(c, r, t.form_primary);
-            let on = if solidcraft_theme::contrast_ratio(t.on_accent, t.form_primary) >= 4.5 { t.on_accent } else { t.tab_on_fill_dark };
-            ui.painter().text(c, egui::Align2::CENTER_CENTER, count.to_string(), egui::FontId::proportional(t.font_small), on);
-        }
-        if response.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        let enabled = ui.is_enabled();
-        let name = if count > 0 { format!("{label} ({count})") } else { label.to_owned() };
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, selected, name.clone()));
-        response
-    })
-    .inner
-}
-
-/// A momentary icon of the composer's toolbar (a picker, a command): the same chip as the
-/// toggles, in the text colour. Tokens: those of `ToolbarChip`.
-#[cfg(any(not(target_arch = "wasm32"), test))]
-pub fn assistant_icon_action(ui: &mut Ui, id: &str, icon: &str, label: &str, enabled: bool, tip: &str) -> Response {
-    let t = Tokens::get();
-    let response = ui
-        .add_enabled_ui(enabled, |ui| {
-            ui.push_id(id, |ui| {
-                let size = t.control_height + t.space_2;
-                let (rect, response) = ui.allocate_exact_size(vec2(size, size), egui::Sense::click());
-                if response.hovered() {
-                    ui.painter().rect_filled(rect, t.control_radius, t.text.gamma_multiply(0.06));
-                }
-                if response.has_focus() {
-                    ui.painter().rect_stroke(rect, t.control_radius, egui::Stroke::new(1.5, t.form_primary), egui::StrokeKind::Inside);
-                }
-                let ink = if ui.is_enabled() { t.text } else { t.form_dim.gamma_multiply(0.35) };
-                let side = size - t.space_4 - t.space_2;
-                crate::icons::paint_ink(ui.painter(), egui::Rect::from_center_size(rect.center(), vec2(side, side)), icon, ink);
-                if response.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                let enabled = ui.is_enabled();
-                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
-                response
-            })
-            .inner
-        })
-        .inner;
-    response.backing_on_hover_text(tip)
 }
 
 /// What the composer's dictation button shows: ready to record, recording, or transcribing.
@@ -637,42 +499,21 @@ pub fn assistant_dictation(ui: &mut Ui, id: &str, state: Dictation, label: &str,
     response.backing_on_hover_text(tip)
 }
 
-/// A chip of the assistant's toolbars that opens a menu: an icon alone, or an icon, its current
-/// value and the kit's chevron. The menu is the kit's: `Menu::button_items(&response, &items)`.
-/// Tokens: those of `ToolbarChip`.
-#[cfg(any(not(target_arch = "wasm32"), test))]
-pub fn assistant_menu_chip(ui: &mut Ui, id: &str, icon: &str, text: Option<&str>, tip: &str) -> Response {
-    let t = Tokens::get();
-    ui.push_id(id, |ui| {
-        let enabled = ui.is_enabled();
-        let ink = if enabled { t.form_dim } else { t.form_dim.gamma_multiply(0.35) };
-        let (rect, response) = toolbar_chip(ui, ToolbarChip { icon, text, ink });
-        if response.clicked() || (response.hovered() && ui.input(|i| i.pointer.any_down())) {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        let _ = rect;
-        response
-    })
-    .inner
-    .backing_on_hover_text(tip)
-}
-
-/// Pinned composer footer. The enclosing shell retains ownership of scrolling and sizing.
+/// Pinned composer footer on the conversation background. The enclosing shell retains scrolling and sizing.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn assistant_composer_footer<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     let t = Tokens::get();
-    let output = crate::Container::show_backing(
+    crate::Container::show_backing(
         ui,
         egui::Frame::NONE
-            .fill(t.dialog_footer)
-            .corner_radius(composer_corners(&t))
-            // No margin: the composer box inside fills this footer edge to edge. The text padding
-            // lives on the box itself, so there is one inset, not two.
-            .inner_margin(0),
-        add,
-    );
-    t.secondary_hline(ui.painter(), output.response.rect.x_range(), output.response.rect.top(), t.dialog_rule);
-    output
+            .fill(egui::Color32::TRANSPARENT)
+            // Symmetric horizontal margin and vertical breathing room above/below the footer row.
+            .inner_margin(egui::Margin { left: t.space_10 as i8, right: t.space_10 as i8, top: t.space_4 as i8, bottom: t.space_8 as i8 }),
+        |ui| {
+            ui.spacing_mut().item_spacing.y = t.space_8;
+            add(ui)
+        },
+    )
 }
 
 /// Centred setup copy and caller-supplied action, bounded to a readable 300 pt column.
@@ -881,6 +722,26 @@ mod tests {
             assert!((header.response.rect.height() - t.form_header_height).abs() < 1.0);
             let badge = assistant_badge(ui, "Ready", AssistantTone::Success);
             assert!((badge.rect.height() - (t.form_close_size - t.space_4)).abs() < 1.0);
+        });
+    }
+
+    #[test]
+    fn assistant_add_and_send_share_circle_size_and_empty_composer_stays_compact() {
+        let ctx = crate::test_support::context();
+        let mut text = String::new();
+        super::super::test_support::frame(&ctx, vec![], |ui| {
+            ui.set_width(360.0);
+            let composer = assistant_composer(ui, false, |ui| {
+                ui.horizontal(|ui| {
+                    let add = assistant_add(ui, true, "Attach");
+                    let send = assistant_send(ui, true, false, "Send");
+                    assert_eq!(add.rect.width(), add.rect.height(), "add button must be square");
+                    assert_eq!(send.rect.width(), send.rect.height(), "send button must be square");
+                    assert_eq!(add.rect.size(), send.rect.size(), "add and send circles must match in size");
+                    let _ = assistant_input(ui, egui::Id::unique("compact_composer_test"), &mut text, "Ask anything");
+                });
+            });
+            assert!(composer.response.rect.height() <= 56.0, "empty 1-line composer must stay compact (got {})", composer.response.rect.height());
         });
     }
 }

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::backend::Backend;
 use crate::options::Options;
 use crate::tools::{exec, text_result};
+use cad_geom::det::DetMath;
 
 /// The most stations along an axis and sections in one call.
 const MAX_STATIONS: usize = 24;
@@ -140,7 +141,7 @@ pub(crate) fn mesh_probe(b: &mut dyn Backend, args: &serde_json::Map<String, Val
         }
     }
     for ((i, j), ns) in &of_edge {
-        if ns.len() == 2 && dot(ns[0], ns[1]) < 30f64.to_radians().cos() {
+        if ns.len() == 2 && dot(ns[0], ns[1]) < 30f64.to_radians().det_cos() {
             sharp += 1;
             for &p in &[positions[*i], positions[*j]] {
                 sharp_box = Some(match sharp_box {
@@ -159,7 +160,7 @@ pub(crate) fn mesh_probe(b: &mut dyn Backend, args: &serde_json::Map<String, Val
             let len = dot(*n, *n).sqrt();
             let u = [n[0] / len, n[1] / len, n[2] / len];
             // The angle a person reads: the face's slope from horizontal (a flat top 0, a wall 90).
-            let slope = u[2].abs().acos().to_degrees();
+            let slope = u[2].abs().det_acos().to_degrees();
             json!({"normal": u.iter().map(|x| json!(round2(*x))).collect::<Vec<_>>(), "area_percent": round2(100.0 * a / area), "tilt_from_horizontal_deg": round2(slope)})
         })
         .collect();
@@ -332,7 +333,7 @@ pub(crate) fn mesh_probe(b: &mut dyn Backend, args: &serde_json::Map<String, Val
             let mut rays: Vec<Value> = Vec::with_capacity(RAYS);
             for k in 0..RAYS {
                 let angle = -std::f64::consts::PI + 2.0 * std::f64::consts::PI * k as f64 / RAYS as f64;
-                let d = (angle.cos(), angle.sin());
+                let d = (angle.det_cos(), angle.det_sin());
                 let mut hits: Vec<f64> = Vec::new();
                 for (p, q) in &segments {
                     let (rx, ry) = (q[0] - p[0], q[1] - p[1]);

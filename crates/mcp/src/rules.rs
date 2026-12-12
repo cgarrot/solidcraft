@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use cad_geom::det::DetMath;
 use solidcraft_engine::io::vfs;
 
 use crate::backend::Backend;
@@ -165,7 +166,7 @@ fn round3(x: f64) -> f64 {
 }
 
 fn dist(a: &[f64; 3], b: &[f64; 3]) -> f64 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+    ((a[0] - b[0]).det_powi(2) + (a[1] - b[1]).det_powi(2) + (a[2] - b[2]).det_powi(2)).sqrt()
 }
 
 /// What a rule found: the measured value(s), what was expected, where, and what to select to show it.
