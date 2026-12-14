@@ -6222,6 +6222,132 @@ fn a_conversation_is_resumed_when_its_design_reopens() {
     assert!(app.preferences.agent_sessions.contains_key(&other), "the other agent's session stays");
 }
 
+/// A conversation of another design is asked about: the open design does not change until the
+/// person continues it there (that design opens, and the conversation is shown on it) or here
+/// (shown on the open design, which says where it began, with the way back until its next
+/// message; the conversation follows the design it continues on). A design saved under another
+/// name takes its conversation along.
+#[test]
+fn a_conversation_of_another_design_is_asked_about_and_follows_the_person() {
+    let mut h = crate::scenario::Harness::new();
+    h.call("ui.agent_chat", json!({"open": true}));
+    h.app.preferences.agents.push(agents::AgentConfig { id: "test-agent".into(), name: "Test agent".into(), ..Default::default() });
+    h.app.agent_chat.agent_id = Some("test-agent".into());
+    h.app.agent_chat.running_id = "test-agent".into();
+    h.app.session.path = Some("/home/sam/Plate-v2.sc".into());
+    h.app.agent_chat.backend = Some(Box::new(SessionBackend("s1")));
+    super::remember_conversation(&mut h.app, "s1");
+    // Listed once it has a title (its first message).
+    h.app.preferences.agent_conversations[0].title = "Une plaque".into();
+    h.app.preferences.agent_conversations[0].turns = 1;
+
+    // Saved under another name while the conversation goes on: said once, the session is found
+    // under the new name, and the conversation is the new design's with its next message.
+    h.app.session.path = Some("/home/sam/Plate-v2.1.sc".into());
+    h.app.agent_chat.other_design = None;
+    h.app.agent_chat.sent_here = false;
+    super::follow_the_design(&mut h.app);
+    let other = h.app.agent_chat.other_design.clone().expect("said, with the way to the design it began on");
+    assert_eq!((other.home.as_str(), other.open.as_str()), ("/home/sam/Plate-v2.sc", "/home/sam/Plate-v2.1.sc"));
+    assert!(
+        matches!(h.app.agent_chat.items.last(), Some(Item::Notice { text, error: false }) if text.contains("Plate-v2.sc") && text.contains("Plate-v2.1.sc"))
+    );
+    assert_eq!(h.app.preferences.agent_sessions.get(&super::session_key("test-agent", "/home/sam/Plate-v2.1.sc")).map(String::as_str), Some("s1"));
+    assert_eq!(super::conversations(&h.app)[0].design, "/home/sam/Plate-v2.1.sc", "the conversation follows the design it continues on");
+    h.frames(2);
+    // Its next message ends what was said about where it began.
+    h.app.agent_chat.sent_here = true;
+    super::follow_the_design(&mut h.app);
+    assert!(h.app.agent_chat.other_design.is_none(), "no longer says where it began");
+    assert!(
+        !h.app.preferences.agent_sessions.contains_key(&super::session_key("test-agent", "/home/sam/Plate-v2.sc")),
+        "the old name has no session left"
+    );
+    assert_eq!(h.app.preferences.agent_sessions.get(&super::session_key("test-agent", "/home/sam/Plate-v2.1.sc")).map(String::as_str), Some("s1"));
+
+    // A conversation of another design is picked: asked, and nothing changes yet.
+    let chair = std::path::Path::new(&h.dir).join("Chair.solidcraft");
+    let plate = std::path::Path::new(&h.dir).join("Plate.solidcraft");
+    // Two files of the design: the conversation's own (Chair) and the one that stays open (Plate).
+    h.app.run("file.save_as", json!({"path": chair.to_string_lossy()})).unwrap();
+    h.app.run("file.save_as", json!({"path": plate.to_string_lossy()})).unwrap();
+    let (chair, plate) = (chair.to_string_lossy().to_string(), plate.to_string_lossy().to_string());
+    assert!(std::path::Path::new(&chair).is_file() && std::path::Path::new(&plate).is_file(), "both files are there");
+    for (id, design, title) in [("s0", chair.clone(), "Une chaise"), ("s9", "/home/sam/Nowhere.sc".to_string(), "Nulle part")] {
+        h.app.preferences.agent_conversations.push(super::Conversation {
+            id: id.into(),
+            agent: "test-agent".into(),
+            design,
+            title: title.into(),
+            when: 1,
+            turns: 3,
+        });
+    }
+    h.app.agent_chat.items.push(Item::Agent { thought: false, text: "shown".into() });
+    h.call("ui.agent_chat", json!({"resume": "s9"}));
+    assert_eq!(h.app.session.path.as_deref(), Some(plate.as_str()), "the open design does not change");
+    let choice = h.app.agent_chat.design_choice.clone().expect("asked");
+    assert_eq!((choice.id.as_str(), choice.home.as_str(), choice.open.as_str()), ("s9", "/home/sam/Nowhere.sc", plate.as_str()));
+    assert!(h.app.agent_chat.items.iter().any(|i| matches!(i, Item::Agent { text, .. } if text == "shown")), "what is shown stays until the answer");
+    h.call("ui.agent_chat", json!({"open": true}));
+    h.frames(4);
+    assert!(!h.widgets(&tr!("ui.agent_chat_design_continue_there", home = "Nowhere.sc")).is_empty(), "the two ways are offered");
+    assert!(!h.widgets(&tr!("ui.agent_chat_design_stay_here", open = "Plate.solidcraft")).is_empty());
+
+    // Here: the conversation is shown on the open design, which says where it began.
+    h.app.agent_chat.items.clear();
+    super::stay_here(&mut h.app, &h.ctx, choice);
+    assert!(h.app.agent_chat.design_choice.is_none());
+    assert_eq!(h.app.session.path.as_deref(), Some(plate.as_str()));
+    assert_eq!(
+        h.app.preferences.agent_sessions.get(&super::session_key("test-agent", plate.as_str())).map(String::as_str),
+        Some("s9"),
+        "resumed under the open design"
+    );
+    h.app.agent_chat.running_id = "test-agent".into();
+    h.app.agent_chat.backend = Some(Box::new(SessionBackend("s9")));
+    super::follow_the_design(&mut h.app);
+    let other = h.app.agent_chat.other_design.clone().expect("said in the conversation");
+    assert_eq!((other.home.as_str(), other.open.as_str()), ("/home/sam/Nowhere.sc", plate.as_str()));
+    assert!(
+        h.app.agent_chat.items.iter().any(|i| matches!(i, Item::Notice { text, error: false } if text.contains("Nowhere.sc"))),
+        "{:?}",
+        h.app.agent_chat.items
+    );
+
+    // There: the design opens, and the conversation is shown on it once it is the open one.
+    // (The stand-in session of the chat shown until now is let go, as a real connection's would
+    // be with its tab.)
+    h.app.agent_chat.backend = None;
+    h.call("ui.agent_chat", json!({"resume": "s0"}));
+    let choice = h.app.agent_chat.design_choice.clone().expect("asked again");
+    assert_eq!(choice.home, chair);
+    super::continue_there(&mut h.app, choice);
+    assert!(h.app.agent_chat.design_choice.is_none(), "answered");
+    // The design loads in the background: the conversation is shown on it once it is the open one.
+    for _ in 0..200 {
+        h.frame();
+        if h.app.session.path.as_deref() == Some(chair.as_str()) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(h.app.session.path.as_deref(), Some(chair.as_str()), "the conversation's design is opened");
+    for _ in 0..10 {
+        if h.app.agent_chat.resume_after_open.is_none() {
+            break;
+        }
+        h.frame();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert!(h.app.agent_chat.resume_after_open.is_none(), "and the conversation shown there");
+    assert_eq!(h.app.preferences.agent_sessions.get(&super::session_key("test-agent", chair.as_str())).map(String::as_str), Some("s0"));
+    assert!(
+        !h.app.agent_chat.items.iter().any(|i| matches!(i, Item::Notice { text, .. } if text.contains("began on"))),
+        "a conversation on its own design says nothing"
+    );
+}
+
 /// A conversation is remembered when the connection opens, titled with its first message, listed
 /// by the panel (this design first) and by the control channel, and resumed: the mapping points at
 /// its session, the panel forgets what was shown, the list closes.

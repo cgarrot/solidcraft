@@ -129,6 +129,12 @@ pub enum PanelAction {
     Continue,
     /// The assistant's page in Preferences.
     OpenSettings,
+    /// Open the design a shown conversation began on (another design than the open one).
+    OpenDesign(String),
+    /// Continue a picked conversation on the design it began on (that design opens).
+    ContinueThere,
+    /// Continue a picked conversation here, on the open design.
+    StayHere,
     /// Preferences, adding an agent.
     AddAgent,
     /// Switch back to the design tab (`index`) where a shared Assistant turn is running.
@@ -211,6 +217,23 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, action: PanelAction) {
             }
         }
         PanelAction::OpenSettings => crate::prefs::open_at(app, crate::prefs::PAGE_ASSISTANT),
+        PanelAction::ContinueThere => {
+            if let Some(choice) = app.agent_chat.design_choice.take() {
+                super::continue_there(app, choice);
+            }
+        }
+        PanelAction::StayHere => {
+            if let Some(choice) = app.agent_chat.design_choice.take() {
+                super::stay_here(app, ctx, choice);
+            }
+        }
+        PanelAction::OpenDesign(path) => {
+            // The design a shown conversation began on: opened as Open does, in its own tab; the
+            // person comes back to the conversation from there.
+            if let Err(error) = app.run("doc.open", json!({"path": path})) {
+                app.agent_chat.notice(error, true);
+            }
+        }
         PanelAction::AddAgent => super::settings::open_add(app),
         #[cfg(not(target_arch = "wasm32"))]
         PanelAction::Dictate => {
@@ -227,7 +250,7 @@ pub fn run(app: &mut SolveApp, ctx: &egui::Context, action: PanelAction) {
         #[cfg(not(target_arch = "wasm32"))]
         PanelAction::DictationCancel => super::dictation::cancel(&mut app.agent_chat),
         PanelAction::ResumeConversation(id) => {
-            if let Err(e) = super::resume_conversation(app, ctx, &id) {
+            if let Err(e) = super::resume_conversation(app, ctx, &id, false) {
                 app.agent_chat.notice(e, true);
             }
         }
@@ -3238,6 +3261,45 @@ fn conversation(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, room:
             }
         }
         took_line(ui, &stamp);
+    }
+    // A picked conversation of another design: the person continues it there (that design opens)
+    // or here (the open design stays); nothing changes until they answer.
+    if let Some(choice) = chat.design_choice.clone() {
+        let name = |p: &str| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_owned());
+        ui_kit::assistant_banner(ui, ui_kit::AssistantTone::Warning, |ui| {
+            ui.add(
+                egui::Label::new(RichText::new(tr!("ui.agent_chat_design_choice", home = &name(&choice.home), open = &name(&choice.open)))).wrap(),
+            );
+            ui.horizontal_wrapped(|ui| {
+                let there = ui_kit::button(ui, tr!("ui.agent_chat_design_continue_there", home = &name(&choice.home)), ui_kit::Button::Normal);
+                solidcraft_ui_registry::publish_handle("agent_chat:design_there", there.rect.center());
+                if there.clicked() {
+                    chat.actions.push(PanelAction::ContinueThere);
+                }
+                let here = ui_kit::button(ui, tr!("ui.agent_chat_design_stay_here", open = &name(&choice.open)), ui_kit::Button::Normal);
+                solidcraft_ui_registry::publish_handle("agent_chat:design_here", here.rect.center());
+                if here.clicked() {
+                    chat.actions.push(PanelAction::StayHere);
+                }
+            });
+        });
+    }
+    // A conversation shown on a design other than the one it began on: said above in the
+    // conversation, and here the way to that design while it is not the open one.
+    if let Some(other) = chat.other_design.clone() {
+        let name = |p: &str| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| p.to_owned());
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(tr!("ui.agent_chat_other_design_row", home = &name(&other.home), open = &name(&other.open)))
+                    .color(t.text_dim)
+                    .size(t.font_small),
+            );
+            let b = ui_kit::button(ui, tr!("ui.agent_chat_open_design", home = &name(&other.home)), ui_kit::Button::Small);
+            solidcraft_ui_registry::publish_handle("agent_chat:open_design", b.rect.center());
+            if b.clicked() {
+                chat.actions.push(PanelAction::OpenDesign(other.home));
+            }
+        });
     }
     // A task the agent could not finish (the provider's usage limit, or any other error) waits
     // to be continued (#16318).

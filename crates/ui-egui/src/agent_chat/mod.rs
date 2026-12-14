@@ -593,6 +593,26 @@ struct ManualEdits {
     to: Option<String>,
 }
 
+/// The question asked for a picked conversation whose design is not the open one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DesignChoice {
+    /// The conversation's session.
+    pub id: String,
+    /// The design file the conversation began on.
+    pub home: String,
+    /// The design file that is open.
+    pub open: String,
+}
+
+/// A conversation shown on a design other than the one it began on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct OtherDesign {
+    /// The design file the conversation began on.
+    pub home: String,
+    /// The design file that is open.
+    pub open: String,
+}
+
 #[derive(Default)]
 pub struct AgentChat {
     /// The panel is shown (View menu, the application bar's chat button, Ctrl+Shift+A).
@@ -773,6 +793,19 @@ pub struct AgentChat {
     pub(crate) dictation: Option<dictation::Dictation>,
     /// The session the next connection resumes when the agent can ([`resumable_session`]).
     resume_next: Option<String>,
+    /// A conversation shown on a design other than the one it began on ([`follow_the_design`]):
+    /// said in the conversation, with the way to that design until the conversation's next message
+    /// here (it follows the design it continues on).
+    pub(crate) other_design: Option<OtherDesign>,
+    /// The person sent a message in the conversation shown now (a resumed conversation's own
+    /// messages come back without it).
+    pub(crate) sent_here: bool,
+    /// A conversation was picked whose design is not the open one: the person is asked to continue
+    /// it there or here, and nothing changes until they answer ([`resume_conversation`]).
+    pub(crate) design_choice: Option<DesignChoice>,
+    /// A conversation to show once its design is the open one (the person chose to continue it
+    /// there, and that design is opening).
+    pub(crate) resume_after_open: Option<(String, String)>,
     /// The panel lists the past conversations.
     pub conversations_open: bool,
     turn: Option<Turn>,
@@ -3095,6 +3128,7 @@ pub fn send(app: &mut SolveApp, ctx: &egui::Context, text: String) {
     }
     let text = if text.trim().is_empty() { String::new() } else { text };
     note_user_message(app, &text);
+    app.agent_chat.sent_here = true;
     // No room in the queue: the words (and their picks) stay in the box.
     if app.agent_chat.state() == State::Busy && app.agent_chat.pending.len() >= MAX_PENDING {
         if app.agent_chat.input.trim().is_empty() {
@@ -3384,22 +3418,134 @@ fn note_user_message(app: &mut SolveApp, text: &str) {
 }
 
 /// Come back to a conversation: its transcript is shown again and the agent resumes its session
-/// at the connection that follows. A conversation of another design opens that design; its
-/// chat resumes when it connects.
-pub fn resume_conversation(app: &mut SolveApp, ctx: &egui::Context, id: &str) -> Result<(), String> {
+/// at the connection that follows, on the design that is open. A conversation of another design
+/// is asked first ([`DesignChoice`]): the open design does not change until the person says
+/// whether they continue it there ([`continue_there`]) or here ([`stay_here`]). `open_design`
+/// skips the question: that design opens and the conversation is shown there.
+pub fn resume_conversation(app: &mut SolveApp, ctx: &egui::Context, id: &str, open_design: bool) -> Result<(), String> {
     let Some(c) = app.preferences.agent_conversations.iter().find(|c| c.id == id).cloned() else {
         return Err(format!("no conversation {id}"));
     };
     let path = app.session.path.clone().unwrap_or_default();
     app.preferences.agent_sessions.insert(session_key(&c.agent, &c.design), c.id.clone());
-    if c.design != path && !c.design.is_empty() {
-        return app.run("doc.open", json!({"path": c.design})).map(|_| ());
-    }
     app.agent_chat.conversations_open = false;
+    if !c.design.is_empty() && c.design != path {
+        if open_design {
+            continue_there(app, DesignChoice { id: c.id, home: c.design, open: path });
+            return Ok(());
+        }
+        app.agent_chat.design_choice = Some(DesignChoice { id: c.id, home: c.design, open: path });
+        return Ok(());
+    }
+    show_conversation(app, ctx, &c);
+    Ok(())
+}
+
+/// Show the conversation on the design that is open, and resume its session there.
+fn show_conversation(app: &mut SolveApp, ctx: &egui::Context, c: &Conversation) {
+    let path = app.session.path.clone().unwrap_or_default();
+    if !path.is_empty() {
+        // Resumed on the open design: the connection finds its session under that design.
+        app.preferences.agent_sessions.insert(session_key(&c.agent, &path), c.id.clone());
+    }
     disconnect(app);
     clear_conversation(app);
+    // [`follow_the_design`] says in a conversation shown on another design than its own which one
+    // it began on, with the way to that design until its next message, and moves the conversation
+    // to the open design.
     connect(app, ctx);
-    Ok(())
+}
+
+/// The person continues a picked conversation on the design it began on: a tab that already shows
+/// that design is shown again, otherwise the design opens; the conversation is shown there once it
+/// is the open design.
+pub(crate) fn continue_there(app: &mut SolveApp, choice: DesignChoice) {
+    app.agent_chat.design_choice = None;
+    app.agent_chat.resume_after_open = Some((choice.id.clone(), choice.home.clone()));
+    let open = app
+        .run("document.list", json!({}))
+        .ok()
+        .and_then(|v| v.get("documents").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .find(|d| d.get("path").and_then(Value::as_str) == Some(choice.home.as_str()));
+    let result = match open {
+        Some(d) => match d.get("document_id") {
+            Some(id) => app.run("document.activate", json!({"document_id": id})),
+            None => Err(format!("{} is open, with no document id", design_name(&choice.home))),
+        },
+        None => app.run("doc.open", json!({"path": choice.home})),
+    };
+    if let Err(error) = result {
+        app.agent_chat.resume_after_open = None;
+        app.agent_chat.notice(error, true);
+    }
+}
+
+/// The person continues a picked conversation here, on the open design.
+pub(crate) fn stay_here(app: &mut SolveApp, ctx: &egui::Context, choice: DesignChoice) {
+    app.agent_chat.design_choice = None;
+    let Some(c) = app.preferences.agent_conversations.iter().find(|c| c.id == choice.id).cloned() else {
+        app.agent_chat.notice(format!("no conversation {}", choice.id), true);
+        return;
+    };
+    show_conversation(app, ctx, &c);
+}
+
+/// The name of a design file, as a person reads it in a sentence.
+fn design_name(path: &str) -> String {
+    std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| path.to_owned())
+}
+
+/// A conversation belongs to the design file it is held on. Seen on a design other than the one it
+/// began on (a v2.1 saved from the v2 whose conversation goes on, a conversation of another design
+/// shown here), it says so, with the way to that design until the conversation's next message,
+/// and the conversation follows the design it continues on (its entry and its session move with
+/// it), so that coming back to it later does not reopen the file it was called at the start.
+fn follow_the_design(app: &mut SolveApp) {
+    let (Some(session), Some(path)) = (app.agent_chat.backend.as_ref().and_then(|b| b.session_id()), app.session.path.as_deref()) else {
+        return;
+    };
+    if session.is_empty() {
+        return;
+    }
+    let agent = app.agent_chat.running_id.clone();
+    match app.agent_chat.other_design.clone() {
+        Some(other) if other.open == path => {
+            if !app.agent_chat.sent_here {
+                return;
+            }
+            // A message was sent here: the conversation is the open design's from now on.
+            app.agent_chat.other_design = None;
+        }
+        // The open design changed again meanwhile: nothing to say until the agent is back on it.
+        Some(_) => return,
+        None => {
+            let Some(home) = app.preferences.agent_conversations.iter().find(|c| c.id == session && c.agent == agent).map(|c| c.design.clone())
+            else {
+                return;
+            };
+            if home == path || home.is_empty() {
+                return;
+            }
+            app.agent_chat.notice(tr!("ui.agent_chat_other_design", home = &design_name(&home), open = &design_name(path)), false);
+            app.agent_chat.other_design = Some(OtherDesign { home, open: path.to_owned() });
+            app.preferences.agent_sessions.insert(session_key(&agent, path), session.clone());
+        }
+    }
+    let old = app
+        .preferences
+        .agent_conversations
+        .iter_mut()
+        .find(|c| c.id == session && c.agent == agent)
+        .map(|c| std::mem::replace(&mut c.design, path.to_owned()));
+    if let Some(old) = old {
+        let key = session_key(&agent, &old);
+        if app.preferences.agent_sessions.get(&key).is_some_and(|s| s == &session) {
+            app.preferences.agent_sessions.remove(&key);
+        }
+    }
+    app.preferences.agent_sessions.insert(session_key(&agent, path), session);
 }
 
 /// Under which a session is stored: the agent and the design file it ran on.
@@ -3439,12 +3585,17 @@ fn remember_session(app: &mut SolveApp) {
 }
 
 pub fn new_chat(app: &mut SolveApp) {
-    // A new conversation replaces the one that would be resumed.
-    if let Some(path) = app.session.path.as_deref() {
+    // A new conversation replaces the one that would be resumed — unless the design opened for a
+    // conversation the person chose to continue on it: a new tab starts with a new chat, and that
+    // conversation is shown on it right after.
+    let continuing_here = app.agent_chat.resume_after_open.as_ref().is_some_and(|(_, home)| app.session.path.as_deref() == Some(home.as_str()));
+    if !continuing_here && let Some(path) = app.session.path.as_deref() {
         app.preferences.agent_sessions.remove(&session_key(&app.agent_chat.running_id, path));
     }
     app.agent_chat.conversations_open = false;
+    let pending = if continuing_here { app.agent_chat.resume_after_open.take() } else { None };
     clear_conversation(app);
+    app.agent_chat.resume_after_open = pending;
 }
 
 /// The conversation shown is forgotten by the panel; the backend opens a fresh session.
@@ -3494,6 +3645,10 @@ fn clear_conversation(app: &mut SolveApp) {
     chat.queued = None;
     chat.last = None;
     chat.unfinished = None;
+    chat.other_design = None;
+    chat.sent_here = false;
+    chat.design_choice = None;
+    chat.resume_after_open = None;
     chat.steering = false;
     chat.stopped = false;
     chat.unread_done = false;
@@ -4943,6 +5098,15 @@ fn poll_background_chats(app: &mut SolveApp, ctx: &egui::Context) {
 }
 
 pub fn poll(app: &mut SolveApp, ctx: &egui::Context) {
+    // The conversation whose design the person chose to open: shown once that design is the open one.
+    let wanted = app.agent_chat.resume_after_open.clone();
+    if let Some((id, home)) = wanted
+        && app.session.path.as_deref() == Some(home.as_str())
+    {
+        app.agent_chat.resume_after_open = None;
+        let _ = resume_conversation(app, ctx, &id, false);
+    }
+    follow_the_design(app);
     settings::poll_tests(&mut app.agent_chat);
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(rx) = &app.agent_chat.detecting
@@ -5816,7 +5980,8 @@ pub fn control(app: &mut SolveApp, ctx: &egui::Context, p: &Value) -> Result<Val
         // Voice dictation of the box: `start` records, `stop` transcribes into the box, `send`
         // transcribes and sends the transcript as a message, `cancel` ends it with no transcript.
         if let Some(id) = p.get("resume").and_then(Value::as_str) {
-            resume_conversation(app, ctx, id)?;
+            let open_design = p.get("open_design").and_then(Value::as_bool) == Some(true);
+            resume_conversation(app, ctx, id, open_design)?;
         }
         if p.get("info").and_then(Value::as_bool) == Some(true) {
             request_info(app);

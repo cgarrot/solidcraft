@@ -1,0 +1,82 @@
+{
+  "en": {
+    "ui.agent_chat_design_choice": "This conversation began on {home}. Continue it there, or here on {open}?",
+    "ui.agent_chat_design_continue_there": "Continue on {home}",
+    "ui.agent_chat_design_stay_here": "Stay on {open}",
+    "ui.agent_chat_open_design": "Open {home}",
+    "ui.agent_chat_other_design": "This conversation began on {home}. The open design is {open}: the agent works on the open design here.",
+    "ui.agent_chat_other_design_row": "Conversation begun on {home} · open design: {open}"
+  },
+  "en-GB": {
+    "ui.agent_chat_design_choice": "This conversation began on {home}. Continue it there, or here on {open}?",
+    "ui.agent_chat_design_continue_there": "Continue on {home}",
+    "ui.agent_chat_design_stay_here": "Stay on {open}",
+    "ui.agent_chat_open_design": "Open {home}",
+    "ui.agent_chat_other_design": "This conversation began on {home}. The open design is {open}: the agent works on the open design here.",
+    "ui.agent_chat_other_design_row": "Conversation begun on {home} · open design: {open}"
+  },
+  "fr": {
+    "ui.agent_chat_design_choice": "Cette conversation a commencé sur {home}. La continuer là-bas, ou ici sur {open} ?",
+    "ui.agent_chat_design_continue_there": "Continuer sur {home}",
+    "ui.agent_chat_design_stay_here": "Rester sur {open}",
+    "ui.agent_chat_open_design": "Ouvrir {home}",
+    "ui.agent_chat_other_design": "Cette conversation a commencé sur {home}. Le design ouvert est {open} : l'agent travaille ici sur le design ouvert.",
+    "ui.agent_chat_other_design_row": "Conversation commencée sur {home} · design ouvert : {open}"
+  },
+  "de": {
+    "ui.agent_chat_design_choice": "Diese Unterhaltung begann auf {home}. Dort fortfahren oder hier auf {open}?",
+    "ui.agent_chat_design_continue_there": "Auf {home} fortfahren",
+    "ui.agent_chat_design_stay_here": "Auf {open} bleiben",
+    "ui.agent_chat_open_design": "{home} öffnen",
+    "ui.agent_chat_other_design": "Diese Unterhaltung begann auf {home}. Geöffnet ist {open}: der Agent arbeitet hier auf dem geöffneten Design.",
+    "ui.agent_chat_other_design_row": "Unterhaltung begonnen auf {home} · geöffnetes Design: {open}"
+  },
+  "ar": {
+    "ui.agent_chat_design_choice": "بدأت هذه المحادثة على {home}. هل تريد متابعتها هناك، أم هنا على {open}؟",
+    "ui.agent_chat_design_continue_there": "المتابعة على {home}",
+    "ui.agent_chat_design_stay_here": "البقاء على {open}",
+    "ui.agent_chat_open_design": "فتح {home}",
+    "ui.agent_chat_other_design": "بدأت هذه المحادثة على {home}. التصميم المفتوح هو {open}: يعمل الوكيل هنا على التصميم المفتوح.",
+    "ui.agent_chat_other_design_row": "محادثة بدأت على {home} · التصميم المفتوح: {open}"
+  },
+  "he": {
+    "ui.agent_chat_design_choice": "השיחה הזו החלה על {home}. להמשיך אותה שם, או כאן על {open}?",
+    "ui.agent_chat_design_continue_there": "להמשיך על {home}",
+    "ui.agent_chat_design_stay_here": "להישאר על {open}",
+    "ui.agent_chat_open_design": "פתיחת {home}",
+    "ui.agent_chat_other_design": "השיחה הזו החלה על {home}. העיצוב הפתוח הוא {open}: הסוכן עובד כאן על העיצוב הפתוח.",
+    "ui.agent_chat_other_design_row": "שיחה שהחלה על {home} · העיצוב הפתוח: {open}"
+  },
+  "ja": {
+    "ui.agent_chat_design_choice": "この会話は {home} で始まりました。そこで続けますか、それともここ {open} で続けますか？",
+    "ui.agent_chat_design_continue_there": "{home} で続ける",
+    "ui.agent_chat_design_stay_here": "{open} に留まる",
+    "ui.agent_chat_open_design": "{home} を開く",
+    "ui.agent_chat_other_design": "この会話は {home} で始まりました。開いている設計は {open} です。エージェントはここでは開いている設計で作業します。",
+    "ui.agent_chat_other_design_row": "{home} で始まった会話 · 開いている設計: {open}"
+  },
+  "ko": {
+    "ui.agent_chat_design_choice": "이 대화는 {home}에서 시작되었습니다. 거기서 계속할까요, 아니면 여기 {open}에서 계속할까요?",
+    "ui.agent_chat_design_continue_there": "{home}에서 계속",
+    "ui.agent_chat_design_stay_here": "{open}에 머물기",
+    "ui.agent_chat_open_design": "{home} 열기",
+    "ui.agent_chat_other_design": "이 대화는 {home}에서 시작되었습니다. 열려 있는 설계는 {open}입니다. 에이전트는 여기서 열려 있는 설계로 작업합니다.",
+    "ui.agent_chat_other_design_row": "{home}에서 시작된 대화 · 열려 있는 설계: {open}"
+  },
+  "vi": {
+    "ui.agent_chat_design_choice": "Cuộc trò chuyện này bắt đầu trên {home}. Tiếp tục ở đó, hay ở đây trên {open}?",
+    "ui.agent_chat_design_continue_there": "Tiếp tục trên {home}",
+    "ui.agent_chat_design_stay_here": "Ở lại trên {open}",
+    "ui.agent_chat_open_design": "Mở {home}",
+    "ui.agent_chat_other_design": "Cuộc trò chuyện này bắt đầu trên {home}. Thiết kế đang mở là {open}: trợ lý làm việc trên thiết kế đang mở ở đây.",
+    "ui.agent_chat_other_design_row": "Trò chuyện bắt đầu trên {home} · thiết kế đang mở: {open}"
+  },
+  "zh": {
+    "ui.agent_chat_design_choice": "此对话开始于 {home}。在那里继续，还是在此处的 {open} 上继续？",
+    "ui.agent_chat_design_continue_there": "在 {home} 上继续",
+    "ui.agent_chat_design_stay_here": "留在 {open}",
+    "ui.agent_chat_open_design": "打开 {home}",
+    "ui.agent_chat_other_design": "此对话开始于 {home}。当前打开的设计是 {open}：智能体在此处基于当前打开的设计工作。",
+    "ui.agent_chat_other_design_row": "开始于 {home} 的对话 · 当前打开的设计：{open}"
+  }
+}

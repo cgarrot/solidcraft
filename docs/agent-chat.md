@@ -180,10 +180,18 @@ forgets the remembered session, and the conversation that follows is remembered 
 
 Every conversation is remembered (its agent, its design file, the agent's session, the first
 message as its title, when, how many messages). The header's **Conversations** button lists them,
-this design's first, then the other designs': a pick shows the conversation again and the agent
-resumes its session; a conversation of another design opens that design and resumes when its chat
-connects. The control channel lists them (`conversations` in the status) and resumes one with
-`ui.agent_chat {"resume": "<session id>"}`.
+this design's first, then the other designs'. A pick shows the conversation again and the agent
+resumes its session, **on the design that is open** — except that a conversation of another design
+is asked about first, in a card above the message box: "This conversation began on can-v2.sc.
+Continue it there, or here on can-v2.1.sc?" **Continue on can-v2.sc** opens that design (or shows
+its tab when it is open) and shows the conversation on it; **Stay on can-v2.1.sc** shows it where
+the person is, says where it began, and keeps a line with **Open can-v2.sc** until the next
+message sent here: from then on the conversation is can-v2.1.sc's. The open design never changes
+on its own. The same keeps a conversation with a design saved under another
+name (the v2.1 of a v2 whose conversation goes on): coming back to it later does not reopen the
+file it was called at the start. The control channel lists them (`conversations` in the status)
+and resumes one with `ui.agent_chat {"resume": "<session id>"}` (the question is asked too;
+`"open_design": true` opens the conversation's design instead, as before).
 
 ### Agent info
 
